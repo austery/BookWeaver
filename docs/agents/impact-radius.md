@@ -50,9 +50,9 @@ change that adds, modifies or deletes anything under these paths has
   and its provenance values).
 - **Inputs to the checkpoint identity.** A change to the values these produce
   changes whether existing checkpoints resume:
-  - The source signatures in the lower half of `ai/orchestration.py`:
-    `_compute_content_signature` (the hard identity field `input_signature`,
-    also the glossary cache `source`) and `_compute_input_signature` (matched by
+  - The source signatures in `ai/identity.py`:
+    `compute_content_signature` (the hard identity field `input_signature`,
+    also the glossary cache `source`) and `compute_input_signature` (matched by
     the v1 import). The checkpoint location: `checkpoint_directory` and
     `_CHECKPOINT_ROOT` in `ai/resume.py`. A renamed checkpoint directory silently
     starts every book fresh.
@@ -72,14 +72,14 @@ change that adds, modifies or deletes anything under these paths has
     `GlossaryManager.format_block` and `_priority_rank` in `ai/core/glossary.py`,
     and `GlossaryInjector.format_block` in `ai/glossary_injector.py`.
   - Segmenter output and its signature: `ai/epub_package.py`,
-    `ai/adapters/sources/epub_adapter.py`, and `_ACTIVE_EPUB_SEGMENTER_SIGNATURE`
-    in `ai/orchestration.py`. Checkpoints are keyed by segment ID, and
+    `ai/adapters/sources/epub_adapter.py`, and `ACTIVE_EPUB_SEGMENTER_SIGNATURE`
+    in `ai/identity.py`. Checkpoints are keyed by segment ID, and
     `CheckpointStore.load` rejects unknown IDs.
   - The batch bounds and protocol name written into the identity: `BatchBounds`
     built in `TranslationOrchestrator.translate` and the identity built in
     `ResumeSession.__init__` (`ai/resume.py`): `batch_chars` (from
-    `_resolve_default_batch_chars`, `_resolve_positive_int_config` and
-    `_DEFAULT_BATCH_CHARS_*_EPUB`),
+    `resolve_default_batch_chars`, `resolve_positive_int_config` and
+    `DEFAULT_BATCH_CHARS_*_EPUB` in `ai/identity.py`),
     `SEPARATOR_OVERHEAD` (derived from `_BATCH_SEPARATOR` in
     `ai/adapters/providers/_delimiter.py`), `max_batch_segments`, and
     `"segment_tags"`. Also `ai/core/batcher.py`.

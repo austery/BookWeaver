@@ -16,13 +16,13 @@
 /tests/runtime_fakes.py @austery
 /tests/conftest.py @austery
 /08_epub_roundtrip_baseline.py @austery
-/docs/plans/2026-04-03-* @austery
 /docs/plans/2026-09-07-* @austery
 /docs/plans/2026-11-07-antigravity-1.5.3-compatibility-probe.md @austery
 
 # Persistent formats and paid API authorization
 /ai/checkpoint_store.py @austery
 /ai/orchestration.py @austery
+/ai/identity.py @austery
 /ai/prompt_preparation.py @austery
 /ai/core/glossary.py @austery
 /ai/glossary_injector.py @austery
@@ -32,7 +32,6 @@
 /ai/core/batcher.py @austery
 /ai/model_profiles.py @austery
 /ai/cli.py @austery
-/ai/core/glossary_resolution.py @austery
 /ai/glossary_extractor.py @austery
 /ai/config_schema.json @austery
 /ai/runtime_config.py @austery
