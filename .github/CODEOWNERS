@@ -16,6 +16,7 @@
 /tests/runtime_fakes.py @austery
 /tests/conftest.py @austery
 /08_epub_roundtrip_baseline.py @austery
+/docs/_archive/2026-04-03-* @austery
 /docs/plans/2026-09-07-* @austery
 /docs/plans/2026-11-07-antigravity-1.5.3-compatibility-probe.md @austery
 

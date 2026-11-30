@@ -4,15 +4,14 @@
 Agents read only its `## Current core` section (confirmed by the owner on
 2026-11-08).
 
-Trunk below follows from its mission and intended form: turn a book the owner
+The impact map follows from the mission and intended form: turn a book the owner
 wants to read into a faithful, complete, terminology-accurate, alternating
 bilingual EPUB. Terminology is the core difficulty: the model reads the whole
 book, fixes a glossary, and then translates under it. The form is a local CLI
 plus a thin local API for the owner's own use (choosing a preset and starting a
 run), with resumable runs, an adjustable prompt and glossary, and subscription
-CLIs by default (paid API only with explicit consent). What the mission depends
-on is Trunk: EPUB in and out, glossary extraction and injection, checkpoint
-resume, the prompt, the paid gate, and the subscription runtimes. Its non-goals
+CLIs by default (paid API only with explicit consent). Use the recoverability
+test below for changes to those paths. The non-goals
 feed `north_star_conflict`: a general translation platform, web or document
 translation plugins, opening the local API to other products, silently
 switching models or truncating or rewriting source text, and unbounded paid
@@ -159,11 +158,93 @@ Radius answers only how far a failure spreads. Module boundaries come from
 then `ai/orchestration.py` (`TranslationOrchestrator`), then the runtime,
 checkpoint, prompt and source modules it depends on.
 
+### Recoverability
+
+A change is Trunk only if a plausible mistake in a named behavior can cause a
+hard-to-recover effect through an existing entry point:
+
+1. Spend money or subscription quota.
+2. Make unfinished checkpoints, glossary or panel caches, or runtime
+   certifications unusable or silently bind them to the wrong data.
+3. Rewrite or delete an owner's configuration or finished EPUB.
+4. Leak secrets or owner context, such as `CLAUDE.md` or memory, to a child CLI
+   or a log.
+5. Let a browser page reach the local API across the Host or origin boundary.
+6. Produce plausible but wrong translation, terminology, alignment or book
+   content while checks still pass.
+
+A loud failure that a revert and rerun can fix is Branch or Leaf. If a failure
+appears after the run spends quota or overwrites a file, classify the change
+by that effect. Apply the Structure and Always-stop gates separately.
+
 | Radius | In this repository |
 | --- | --- |
-| **Trunk** | **Application composition:** `ai/orchestration.py` as a whole: `TranslationOrchestrator` and `translate_epub`, the module-level imports (a broken import breaks every command), and the current-path helpers in the lower half listed under Structure paths. `ai/cli.py` reaches every translation through it, and `ai/local_api.py` reads the presets, counts segments and resolves the checkpoint directory through it. tach lists 12 dependencies for it, all of them enforced modules. **Checkpoint and resume:** `ai/checkpoint_store.py` and the identity inputs listed under Structure paths. Every book's resume depends on them. **Glossary extraction and injection** (the North Star's core difficulty): `ai/glossary_extractor.py`, `ai/term_extraction.py` (which glossary a run uses, its cache key and the reuse rule), `ai/term_panel.py` and `ai/core/term_panel.py` (the Term Panel runner and its vote rules), `ai/core/glossary.py`, `ai/core/index_signal_scorer.py`, `ai/core/local_glossary_candidates.py` and `ai/glossary_injector.py`. A worse term selection passes every test but lowers the quality the mission depends on. **Prompt:** `ai/prompt_preparation.py`. Every EPUB request carries this prompt, and its hash decides whether existing checkpoints resume. A prompt change also trips the golden-bytes test in `tests/unit/test_prompt_preparation.py`. **Paid-API gate and runtime selection:** `ai/runtime_factory.py` (authorization, the any-llm adapter, the usage audit), `is_metered` and `METERED_PROVIDERS` in `ai/model_profiles.py`, and their call sites in `ai/orchestration.py`. A wrong value can start a paid call. **Model registry:** `ai/model_profiles.py` (`_CLI_PRESETS`, `_API_MODELS`, `resolve_profile`, `CERTIFIED_AGY_MODELS`, and `refuse_disabled_runtime`, which stops a run on a disabled runtime). The CLI, the local API, the runtime factory and the checkpoint identity read it. **Transport framing:** `ai/adapters/providers/_delimiter.py` (`segment_tags`, `augment_prompt_for_batch`, response parsing). Every batch on every provider is framed and parsed here, and a parse error can misalign translations. **Subscription CLI runtime:** `ai/adapters/providers/subscription_cli_provider.py`, the shared adapter with the version gate, and `ai/adapters/providers/antigravity_provider.py`, the default runtime spec for every subscription run. **Translation engine core:** `ai/core/engine.py`, `ai/core/batcher.py`, and the ports in `ai/ports/`. Every adapter depends on the ports (tach `ai.ports`). **EPUB package handling:** `ai/epub_package.py`. Reading, segmentation and writing for every EPUB, plus glossary extraction (tach: `ai.adapters`, `ai.glossary_extractor`). **Runtime configuration:** `ai/runtime_config.py`, `ai/config_schema.json`, `ai/core/config.py`. **Dependencies and build:** `pyproject.toml` dependency bounds, the Python baseline, and major upgrades in `uv.lock`. The CLI wheel and `scripts/verify_installed_runtime.py` depend on them. **Boundaries:** `tach.toml`. |
-| **Branch** | **CLI argument handling** in `ai/cli.py` behind an unchanged `orchestration` contract: help text, `presets` output formatting, or a new flag. Consumers: the owner and scripts that call the CLI. Containment: tach allows `ai.cli` to depend only on `ai.orchestration` and `ai.local_api`. A changed default is not Branch: `--output-lang` and `--model` defaults are identity inputs (Structure), and the `--provider`, `--allow-paid-api` and `--resume` defaults reach the paid gate or resume (Trunk). **Local API endpoints** in `ai/local_api.py` that only read registry data (`GET /presets`, filtered by `runtimes.disabled`, which `create_app` reads once from the runtime configuration together with `terminology_panels` for the upload's `term_panel` choices; an invalid configuration stops `serve` at start), for the owner's own use; an endpoint meant for other products is a North Star non-goal. Containment: imported lazily, only by `serve`; bound to `127.0.0.1`. An endpoint that reads book text or checkpoints is Branch only after Host-header and cross-origin protection exists, because a DNS-rebinding page can read `127.0.0.1`; without it, Unknown. An endpoint that starts a run or accepts `allow_paid_api` (`POST /runs`) is Trunk (it reaches the paid gate). `GET /runs/current` and `POST /runs/current/stop` read the run record and signal the child; they are Trunk as part of the same run-control path. **Source adapters:** `ai/adapters/sources/epub_adapter.py` is the only one and it is not Branch, because its segment IDs are checkpoint keys. **Sanity probe heuristics** (`_SanityProbeConfig` through `_emit_batch_sample` in `ai/orchestration.py`), when the warning file format stays unchanged. |
-| **Leaf** | Test additions under `tests/` that leave existing assertions, fixtures and thresholds unchanged. Documentation that states no rule and backs no decision: `README.md`, design and implementation plans under `docs/plans/`, and typo or link fixes outside specs, `AGENTS.md`, `GLOSSARY.md` and `docs/agents/`. Evidence records under `docs/plans/` are Always stop (below). |
+| **Trunk** | The behaviors in the Trunk column below. |
+| **Branch** | Behavior limited to a named runtime, caller or tool, with a visible failure or a result that can be rebuilt locally. Provide containment evidence before automatic merge. |
+| **Leaf** | Isolated helpers, fixtures and display text as listed below. Test additions under `tests/` that leave existing assertions, fixtures and thresholds unchanged. Documentation that states no rule and backs no decision, including `README.md`, [Current product state](../guides/current-state.md) and other files under `docs/guides/`, and design and implementation plans under `docs/plans/`. Typo or link fixes outside specs, `AGENTS.md`, `GLOSSARY.md` and `docs/agents/`. A PR that changes only status or progress in an approved spec, such as a status field, checkboxes or links to delivered PRs, is Leaf if it leaves requirement text intact. Any change to the requirement text is Always stop. Evidence records are Always stop. |
+
+### Application entry points and model registry
+
+| Path | Trunk | Branch and Leaf |
+| --- | --- | --- |
+| `ai/orchestration.py` | The default store in `TranslationOrchestrator.__init__`. In `translate`, source and destination separation, model selection and runtime gates, book and segment identity, batch bounds, checkpoint location and verification order, glossary and panel work, prompt-hash restore, deferred provider creation, `persist` and the execution values passed to `EngineConfig`. The production binding in `translate_epub`, panel folder identity in `panel_upload_plan`, `NO_TERM_PANEL`, and cache, member and call selection in `run_term_panel`. Execution defaults in `TranslationSpec`, `ModelSpec`, `ProviderSpec`, `QualityPolicy`, `ResumePolicy`, `GlossarySpec` and `EpubTranslationOptions`. The data admitted to `finalize_audit`, warning excerpts and `_emit_batch_sample`. | **Branch:** Fail-loud imports and re-exports, `TranslationSummary`, `configured_term_panels`, `configured_disabled_runtimes`, `PanelUploadPlan.lines`, `count_epub_segments`, `default_epub_checkpoint_dir`, the `checkpoint_progress` re-export and `ModelSpec.explicit`. Audit lifecycle and public metadata, load and summary counts, sanity checks and thresholds, warning reports and `_report_term_usage` within the existing content and destination boundaries. **Leaf:** `EPUB_ONLY_MESSAGE`, `_format_progress_value` and `_log_progress` formatting with the same fields, and message wording. |
+| `ai/identity.py` | `ACTIVE_EPUB_SEGMENTER_SIGNATURE`, `compute_content_signature`, `compute_input_signature`, `DEFAULT_BATCH_CHARS_*_EPUB`, `resolve_default_batch_chars` and the effective values from `resolve_positive_int_config`. | |
+| `ai/local_api.py` | `HOST`, `_LOCAL_HOSTNAMES`, `_hostname`, `allowed_origins`, `local_requests_only` and `serve` enforce the loopback, Host and origin boundaries. `RunRequest` operative fields, `PresetName`, `DEFAULT_PRESET`, `_check_consent`, `_refuse_old_row_field`, `_with_form_choices`, `refuse_disabled`, `launch`, `start_run` and `upload_run` set defaults, consent, child arguments, stdin, environment and logs. `default_library_dir`, `_checked_file_name`, `_is_plain_folder_name`, `_is_epub_name` on upload paths, `_same_file_name`, `_output_file_name`, `_store_upload`, `_remove_if_empty`, `refuse_links` and upload cleanup govern file ownership and destination. `RunRecord`, `default_state_dir`, `_RunStore`, `_locate`, `_state`, `ensure_idle` and `stop_run` govern run ownership, process identity and signaling. | **Branch:** `current_run`, `RunStatus`, `_status`, `_done_segments` and `_log_tail` when they project the same data behind the same protection. `list_presets` and registry-only filtering, limits that refuse an upload before launch, and ordinary response schemas. **Leaf:** `/docs` descriptions, the `root` redirect and `_now` as display metadata. |
+| `ai/cli.py` | Operative arguments and defaults in `build_parser`, preset precedence in `_apply_preset`, execution and output wiring in `main`, and panel, cache and extraction selection in `terms_main`. The app and server binding in `serve_main` where it changes local API protection. | **Branch:** `presets_main`, `_format_presets`, `_is_model_flag_explicit`, routing that preserves execution, and optional-extra and port validation. **Leaf:** Help and EPUB-only error wording. |
+| `ai/model_profiles.py` | `_CLI_PRESETS`, `_API_MODELS`, `cli_model_id`, `_RUNTIME_PREFIX`, `_preset_name`, `_resolved_cli`, `resolve_preset`, `resolve_profile`, and executable lookup and ordering in `find_preset` and `enabled_presets`, including `status` and `tier_default` when they choose defaults. `METERED_PROVIDERS`, `is_metered`, `disabled_runtimes`, `model_runtime`, `refuse_disabled_runtime`, `TRIAL_CLI_RUNTIMES`, `CERTIFIED_AGY_MODELS`, `_VENDOR_PREFIXES`, `vendor_of` and executable name and default checks in `_validate_presets`. | **Branch:** Record layout with the same meanings, unsupported-selection diagnostics, fail-loud checks for unused seeds in `_validate_seeds`, and `layer` or other display metadata outside default selection. **Leaf:** Evidence prose such as `_CODEX_*_EVIDENCE`, `_CLAUDE_CODE_*_EVIDENCE`, and `_METERED_EVIDENCE`. Changes to evidence that backs a seed or default still meet the evidence gate. |
+
+### Providers and ports
+
+| Path | Trunk | Branch and Leaf |
+| --- | --- | --- |
+| `ai/adapters/providers/_delimiter.py` | Protocol names, separators, `SEPARATOR_OVERHEAD`, tag patterns, `join_segments`, `_strip_fenced_wrapper`, `split_response` and `augment_prompt_for_batch`. | **Branch:** Fail-fast checks in `_validate_protocol` and wording that preserves the failure. |
+| `ai/adapters/providers/antigravity_provider.py` | `_failure` and `_interpret` set the response and diagnostic boundary. `_AntigravitySpec.child_environment`, `is_seeded`, `invocation` and provider setup set the inherited environment, certification, model, prompt delivery and deadlines. | **Branch:** Roster parsing that can only fail before work, model-list display, wrapper plumbing and the version and roster reads in `_execute` with the same diagnostic boundary. |
+| `ai/adapters/providers/claude_code_provider.py` | `_DROPPED_VARIABLES`, `_DROPPED_PREFIXES`, `_KEPT_VARIABLES`, `_SYSTEM_PROMPT`, `_ClaudeCodeSpec.child_environment`, `check_login`, `interpret`, `is_seeded`, `invocation` and provider setup. These govern environment filtering, subscription login, child isolation, request and reply handling, and certification. | **Branch:** No-op roster support and sign-in or truncation wording with the same error type and source fields. |
+| `ai/adapters/providers/codex_provider.py` | `_DROPPED_VARIABLES`, `_INSTRUCTIONS`, `default_codex_home`, `_turn_failure`, `_CodexSpec.child_environment`, `check_login`, `interpret`, `is_seeded`, `invocation` and provider setup. These govern environment filtering, subscription login, private `CODEX_HOME`, request and reply handling, and certification. | **Branch:** `parse_roster` where it can only refuse a model before work, and `_sign_in` wording. |
+| `ai/adapters/providers/subscription_cli_provider.py` | `run_owned_process`, `default_certification_path`, `_ENTRY_KEYS`, `_Certifications`, `PROBE_SAMPLES`, `PROBE_SYSTEM_PROMPT` and `probe_problems`. `SubscriptionCliProvider` setup and `_process`, `_run`, `check_ready`, `_ready_version`, `_discover`, `_probe`, `_invoke` and `translate_batch` govern process lifetime, login, certification, prompt files and responses. | **Branch:** `CliRuntimeSpec`, `ProcessResult` and `CliCall` layout and display changes with the same args, environment, working directory, stdin, timeout and result meanings. Diagnostic wording with the same sanitized fields. |
+| `ai/ports/model.py` | The runtime values of `MeteredProvider` and the execution and identity fields of `ResolvedModel`. | **Branch:** Type-only aliases, record organization and display metadata with the same meanings. |
+| `ai/ports/provider.py` | `TranslationError.split_eligible`, `RateLimitError`, `ProviderUnavailableError` and error inheritance that controls retry. The ordered `translate_batch` contract, readiness, and `backend` and `runtime_version` defaults. | **Branch:** Exception wording, abstract interface layout and annotations that preserve retry, order and provenance. |
+| `ai/ports/source.py` | IDs in `Segment` and `TranslatedSegment`, and ID, application and save semantics in `IBookSource`. | **Branch:** Type layout, abstract method plumbing and documentation that preserve those semantics. |
+
+### Checkpoint, translation and terminology
+
+| Path | Trunk | Branch and Leaf |
+| --- | --- | --- |
+| `ai/checkpoint_store.py` | `CheckpointIdentity`, `SegmentRecord`, provider and backend vocabulary, store and path selection, `CheckpointStore` lock lifecycle, `_read`, `_import_legacy`, `load` and `save`. | **Branch:** Error wording, `last_save_bytes` and `last_save_seconds`, and protocol changes that preserve locking, fields and persistence. |
+| `ai/resume.py` | `_CHECKPOINT_ROOT`, `checkpoint_directory`, `BatchBounds`, `BookFingerprint`, `Verified.may_reuse`, `_segment_backend`, `_refuse_trial_model_change`, and `ResumeSession` setup, lock lifetime, `verify`, `restore` and `commit`. | **Branch:** `last_save_bytes`, `last_save_seconds`, `saved_segments` and the read-only `checkpoint_progress`. |
+| `ai/core/engine.py` | `EngineConfig` execution values, provider and batcher binding in `TranslationEngine.__init__`, `_plan_pending_segment_batches`, `translate` and `_translate_with_resilience`. | **Branch:** `TranslationResult`, progress counts and callback presentation that preserve checkpoint and save callbacks, and error wording. |
+| `ai/core/batcher.py` | Effective bounds in `TextBatcher.__init__` and realized grouping in `plan_batches`. | **Branch:** Unused accessors `max_batch_chars` and `separator_overhead`, and equivalent fail-fast diagnostics. |
+| `ai/adapters/sources/epub_adapter.py` | Source identity, `EpubSourceAdapter.get_segments`, `apply_translations`, `save`, `_ensure_loaded` and `_resolve_spine_xhtml_paths`. | |
+| `ai/epub_package.py` | OPF, manifest and spine selection in `load_epub_package` and `resolve_opf_href`. Eligibility and anchors in `_collect_translatable_block_segments`, `_is_bibliography_body` and `extract_translatable_segments`. Insertion and rendering in `patch_xhtml_alternating`. Archive preservation and replacement in `repack_epub_with_overrides`, `_preserve_failure_on_close` on the write path, `_clone_zip_info` and `repack_epub`. Package and segment types where they define paths or anchors. | **Branch:** `validate_package_structure`, `validate_fragment_links`, `validate_manifest_assets` and their report types and diagnostics. |
+| `ai/prompt_preparation.py` | `_LANG_NAMES`, `_SYSTEM_PROMPT_TEMPLATE`, `_get_language_name`, `build_system_prompt`, `load_glossary_block`, `PromptPreparation.from_config` and `render`, and `EffectivePrompt.text` and `.sha256`. | **Branch:** Diagnostics and record layout that preserve template checks, rendered bytes and hash. |
+| `ai/core/glossary.py` | `GlossaryManager.from_json_file`, `from_dict`, `format_block`, `_term_line`, `_alternatives`, `_priority_rank`, `_validate_glossary_payload`, `_load_glossary_json_file`, `validate_model_output` including its malformed-output excerpt, and `_strip_markdown_json_fence`. | **Branch:** `TermUsage`, `measure_term_usage`, `terms_with_a_slash` and report-only count rules. |
+| `ai/glossary_injector.py` | Glossary selection and prompt rendering in `GlossaryInjector.__init__` and `format_block`. | **Leaf:** Docstrings. |
+| `ai/glossary_extractor.py` | `locate_index_and_toc`, `_select_scored_index`, `has_usable_index`, `body_documents`, `_collect_spine_blocks` for text and order, and `book_title`. Extraction templates and prompt and reply builders, including the output fields exposed by `_validate_and_parse_glossary`. `extract_glossary_from_epub` and `_write_glossary` control calls and can replace a cache or a caller-selected file. | **Branch:** Progress notices, returned statistics, and spine-block labels and weights that preserve text and order. |
+| `ai/core/index_signal_scorer.py` | Scoring patterns and weights, `_STRONG_CANDIDATE_THRESHOLD`, `score_document` and `is_strong_candidate`. | **Branch:** Diagnostic presentation that preserves scores and ranking. |
+| `ai/core/local_glossary_candidates.py` | | **Branch:** `TextBlock`, which `ai/glossary_extractor.py` uses for Deep Scan. **Leaf:** `build_local_glossary_candidates`, `LocalGlossaryCandidate`, `_is_valid_term`, `_STOPWORDS` and the ranking regexes. |
+| `ai/term_extraction.py` | `DEFAULT_TERM_LIMIT`, `_glossary_mode`, `configured_term_limit`, `panel_term_limits`, `glossary_cache_path`, `GlossaryPlan.needs_extraction`, `plan_glossary`, `_plan_panel_glossary` and `extract_glossary`. | **Branch:** `report_reuse`, `announce_extraction` and plan layout that preserves model, limits, path and reuse. |
+| `ai/term_panel.py` | `resolve_panel`, `panel_identity`, `PanelPlan.glossary_path` and `.reused`, `plan_panel`, `_refuse_disabled_members`, `run_panel` and `_write_atomic` for cached replies and the glossary. Reply content and destination are Trunk. | **Branch:** `PanelPlan.describe`, `.audit` and `.report_path`, `_describe`, `_plan_text` and report-only fields in `PanelOutcome` within the same cache, destination and disclosure boundaries. |
+| `ai/core/term_panel.py` | `RULE_VERSION`, `SENTENCE_SELECTION_VERSION`, candidate normalization and merge in `term_key` and `merge_nominations`, `select_sentences`, `JUDGE_INSTRUCTIONS`, `build_judge_prompt`, `chunk_candidates`, `parse_judge_reply`, `aggregate` and vote and tie-break helpers. | **Branch:** Report-only labels and metrics, and record layout with the same vote and selection values. |
+
+### Configuration, build and standalone tools
+
+| Path | Trunk | Branch and Leaf |
+| --- | --- | --- |
+| `ai/runtime_factory.py` | `DefaultProviderFactory.create`, `_MeteredProvider.__init__` and `translate_batch`, `_translate_metered_error`, effective deadlines in `_cli_timeout` and `_api_timeout`, and which sensitive fields `persist_audit` and its callers admit. | **Branch:** `RequestUsage`, `usage_snapshot`, remaining-character estimates, report-only fields and timeout validation wording within the same call, credential and checkpoint boundaries. |
+| `ai/runtime_config.py` | Source selection and precedence in `_checkout_config_path` and `load_runtime_config`. | **Branch:** `_mapping`, `_validate` and `validate_config` when they fail before work and preserve accepted meanings. |
+| `ai/core/config.py` | `ConfigRegistry.from_json_files`, `_deep_merge`, and payload transfer in `__init__` and `to_dict`. | **Branch:** Parsing and errors in `_load_json_object` with the same successful result. **Leaf:** Dotted-key getters `get`, `get_str`, `get_bool` and `get_int`, their constants and `_dotted_lookup`, `_parse_bool_string` and `_coerce_int`. |
+| `ai/config_schema.json` | Accepted meanings of `prompt_profile`, `prompt_templates`, `gemini_api.api_key`, operative `epub_resilience` and `terminology_extraction` limits, `runtimes.disabled`, `terminology_panels` and timeout ranges that can waste requests. | **Branch:** `sanity_probe` and shape checks that preserve meanings or refuse a value before work. **Leaf:** Descriptions. The Structure gate still applies. |
+| `config/config.json.example` | | **Branch:** The shipped example guides manual setup. The Structure gate still applies. |
+| `config/prompts/default_prompt.txt`, `config/prompts/ebook_prompt.txt` | Changes that make an owner-selected prompt usable and alter prompt identity or translation behavior. | **Leaf:** The shipped prompt templates fail the EPUB template check if selected. |
+| `config/schemas/glossary_schema.json` | | **Leaf:** This standalone schema has no runtime reader. |
+| Package markers | | **Leaf:** The empty marker or docstrings in `ai/__init__.py` and the `__init__.py` files in `ai/adapters/`, `ai/adapters/providers/`, `ai/adapters/sources/`, `ai/core/`, `ai/ports/` and `ai/shared/`. |
+| `pyproject.toml`, `uv.lock`, `tach.toml` | Dependency bounds, Python baseline or major upgrades that can cause a hard-to-recover runtime effect. | **Branch:** Build and boundary changes with only a fail-loud effect on their consumers. Verifier changes still stop. |
+| `00_extract_glossary.py` | Consent, provider, source and caller-selected destination, extraction mode and size, and the live `translate` callback in `main`. | **Branch:** Status and audit wording and parser presentation with the same selection and disclosure. |
+| `08_epub_roundtrip_baseline.py` | The caller-selected destination and publication through `repack_epub` in `main`. | **Branch:** `_collect_manifest_paths`, `_collect_xhtml_docs`, `_validate_baseline_integrity` and parsing that preserves paths. This evaluation asset still stops. |
+| `generate_test_epub.py` | Caller-selected destination and write in `build_epub` and its CLI. | **Leaf:** Synthetic content, fixture ZIP layout and summary output. |
+| `scripts/check_doc_links.py` | | **Branch:** Link verification. This verifier still stops. |
+| `scripts/probe_antigravity_version.py` | `PROFILES`, `probe` and the call loop in `main` control live calls and the evidence verdict. The choice of which child diagnostics or response text to print is Trunk. | **Branch:** Timing and routine presentation within the same disclosure boundary. This verifier still stops. |
+| `scripts/verify_installed_runtime.py` | Execution isolation in `verify`, temporary-root ownership in `main` and child error output from `run`. | **Branch:** Installed-artifact assertions and smoke-result handling. **Leaf:** `make_source` fixture content under the same temporary root. This verifier still stops. |
 
 Not yet mapped, so treat these as **Unknown** and name the missing evidence in
 the PR:
@@ -174,10 +255,7 @@ the PR:
   `glossary_auto.json` (no runtime reader found by search). Deleting them is an
   owner decision. `08_epub_roundtrip_baseline.py` is an evaluation asset (Always
   stop).
-- `config/prompts/`: no code references it by path, and both files contain the
-  `START`/`END` markers that `PromptPreparation.from_config` rejects for EPUB.
-  A user configuration may still name one as a template.
-- Minor-version upgrades in `uv.lock` (major upgrades are Trunk).
+- Minor-version upgrades in `uv.lock`.
 - Any path this table does not name.
 
 ## One-way effects in this repository
@@ -217,19 +295,38 @@ the PR:
   Weakening or removing a check is.
 - **Evaluation, baseline and evidence records:** `08_epub_roundtrip_baseline.py`,
   the evaluation specs (SPEC-004, SPEC-005) and their plans, and the evidence
-  records under `docs/plans/` that back a default, a seed or a quality claim:
-  the A/B and batch-size reports (`2026-04-03-*`), the book-validation and
-  protocol-probe records (`2026-09-07-*`), and the compatibility probe
-  (`2026-11-07-antigravity-1.5.3-compatibility-probe.md`, cited by
+  records that back a default, a seed or a quality claim. These include the A/B
+  and batch-size reports (`docs/_archive/2026-04-03-*`), the book-validation and
+  protocol-probe records (`docs/plans/2026-09-07-*`), and the compatibility probe
+  (`docs/plans/2026-11-07-antigravity-1.5.3-compatibility-probe.md`, cited by
   `ai/model_profiles.py`). Editorial provenance must stay separate (`AGENTS.md`).
-- **Paid-API gating:** `ai/runtime_factory.py` authorization, `--allow-paid-api`
-  and the `USE_API` prompt, `is_metered` / `METERED_PROVIDERS`, and any API
-  field that grants paid consent. This is also Trunk.
+- **Paid-API and subscription account gating.** `ai/runtime_factory.py`
+  authorization, `--allow-paid-api` and the `USE_API` prompt, `is_metered` /
+  `METERED_PROVIDERS`, and any API field that grants paid consent.
+  This item also covers child environment
+  filtering and login checks in `ai/adapters/providers/claude_code_provider.py`
+  and `ai/adapters/providers/codex_provider.py`, including the private
+  `CODEX_HOME` in the Codex provider. These boundaries decide which account
+  pays and what owner context reaches the child. These changes are also Trunk.
 - **The Antigravity version gate:** `CERTIFIED_AGY_MODELS` and the probe pass
   criteria (`probe_problems` and `PROBE_SAMPLES` in `ai/adapters/providers/subscription_cli_provider.py`). Seeding a new
   pair needs probe evidence.
-- **Policy text:** `AGENTS.md`, `GLOSSARY.md`, `docs/agents/`, and approved specs
-  under `docs/architecture/specs/`; ADRs under `docs/architecture/decisions/`.
+- **Policy text.** `AGENTS.md`, `GLOSSARY.md`, `docs/agents/` and ADRs under
+  `docs/architecture/decisions/`. Any change to requirement text in an approved
+  spec under `docs/architecture/specs/` is Always stop. A PR that changes only
+  the status or progress of an approved spec, such as a status field, checkboxes
+  or links to delivered PRs, is Leaf if it leaves requirement text intact.
+
+## Verification notes
+
+- CI runs a single `pytest -q` lane. It has no test-inventory check for a drop in
+  the number of collected tests. Add that check when the test lanes split.
+- Keep the `fsync` calls in the atomic save in `ai/checkpoint_store.py`. This is
+  an accepted untested guard for power loss only. Tests cannot simulate power
+  loss. Exclude this guard from coverage gaps.
+- Record each unrelated CI failure as a comment on the pinned GitHub issue
+  "Flake ledger: unrelated CI failures". Open a separate issue on the second
+  occurrence of the same test failure. This rule has no percentage threshold.
 
 ## Review depth
 
@@ -274,26 +371,21 @@ It splits like this:
    `GET /runs/current` reads the run record and the existing checkpoint document
    without changing `ai/checkpoint_store.py`. It reads book-derived state, so it
    relies on the protection from ticket 2. Review, then merge.
-5. **Unknown ticket until the design classifies it.** `POST /runs/current/stop`
-   signals the child process. It changes state, and stopping a metered run loses
-   a batch that is already paid for. This map has no class for an endpoint that
-   controls a process, so it stops for the owner.
+5. **Trunk ticket.** `POST /runs/current/stop` signals the child process.
+   Stopping the wrong run can lose work already paid for. The owner decides
+   before merge.
 6. **Stops.** Adding a progress field to `checkpoint.json` changes the checkpoint
    schema: it needs its own design approval. Any live run to demonstrate Phase 3
    spends quota (One-way) and needs separate authorization.
 
 ## Prerequisites before automatic merge
 
-As of 2026-11-08, none of these holds, so automatic merge stays off:
-
-- **`main` requires the `lint-and-test` checks** (`lint` and `test` jobs in
-  `.github/workflows/lint.yml`). Today `main` has no ruleset, so nothing blocks
-  a merge on a failing check.
-- **Agents and the owner have different GitHub identities.** PRs are opened and
-  merged as the owner's account. `lint.yml` runs from the PR itself, so a PR can
-  change the check that judges it. Until agents act through a separate account
-  or GitHub App and CODEOWNERS covers the paths below, agents follow the verifier
-  and Structure rules. GitHub does not enforce them.
-- **A rule the PR cannot change checks the Structure and Always-stop paths.**
+- **Required checks and review.** The `main` ruleset requires the `lint` and
+  `test` checks from `.github/workflows/lint.yml` and code-owner review.
+- **Separate GitHub identities.** Agents act through the
+  `austery-code-agent` GitHub App. The owner uses a separate identity.
+- **Unmet prerequisite.** A rule the PR cannot change must check the Structure
+  and Always-stop paths. The current test workflow runs from the PR.
   Example: a required check, defined outside the PR's own workflow, that fails
-  when a listed path changes without an owner label.
+  when a listed path changes without an owner label. Automatic merge stays off
+  until this prerequisite holds.
