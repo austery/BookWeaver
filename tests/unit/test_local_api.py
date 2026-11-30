@@ -586,6 +586,7 @@ def test_state_dir_shares_the_certification_root() -> None:
     assert local_api.default_state_dir() == default_certification_path().parent
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not restrict root")
 def test_unrecordable_run_is_stopped(
     runs: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
