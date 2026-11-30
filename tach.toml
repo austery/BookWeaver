@@ -39,7 +39,11 @@ utility = true
 # Current invocation composition.
 [[modules]]
 path = "ai.orchestration"
-depends_on = ["ai.ports", "ai.core", "ai.adapters", "ai.checkpoint_store", "ai.model_profiles", "ai.runtime_factory", "ai.runtime_config", "ai.prompt_preparation", "ai.term_panel", "ai.term_extraction", "ai.resume"]
+depends_on = ["ai.ports", "ai.core", "ai.adapters", "ai.checkpoint_store", "ai.model_profiles", "ai.runtime_factory", "ai.runtime_config", "ai.prompt_preparation", "ai.term_panel", "ai.term_extraction", "ai.resume", "ai.identity"]
+
+[[modules]]
+path = "ai.identity"
+depends_on = []
 
 [[modules]]
 path = "ai.runtime_factory"

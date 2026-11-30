@@ -10,7 +10,6 @@ Usage:
 
 from __future__ import annotations
 
-import hashlib
 import os
 import tempfile
 import json
@@ -21,6 +20,12 @@ from pathlib import Path
 from contextlib import ExitStack
 from types import TracebackType
 from ai.checkpoint_store import FileSystemCheckpointStoreFactory, ICheckpointStoreFactory
+from ai.identity import (
+    ACTIVE_EPUB_SEGMENTER_SIGNATURE,
+    compute_content_signature,
+    compute_input_signature,
+    resolve_default_batch_chars,
+)
 
 # Preset, enabled_presets and find_preset are the named-preset surface for entry points (SPEC-026).
 from ai.model_profiles import (
@@ -206,7 +211,7 @@ class TranslationOrchestrator:
         batch_chars = (
             options.quality.max_batch_chars
             if options.quality.max_batch_chars is not None
-            else _resolve_default_batch_chars(is_pro=model.profile == "pro", config=config)
+            else resolve_default_batch_chars(is_pro=model.profile == "pro", config=config)
         )
         if batch_chars <= 0:
             raise ValueError("max_batch_chars must be positive")
@@ -216,9 +221,9 @@ class TranslationOrchestrator:
         if batch_segments is not None and (type(batch_segments) is not int or batch_segments <= 0):
             raise ValueError("max_batch_segments must be a positive integer")
         bounds = BatchBounds(batch_chars, batch_segments, SEPARATOR_OVERHEAD)
-        content_signature = _compute_content_signature(input_file)
+        content_signature = compute_content_signature(input_file)
         book = BookFingerprint(
-            content_signature, _compute_input_signature(input_file), frozenset(segment_ids)
+            content_signature, compute_input_signature(input_file), frozenset(segment_ids)
         )
         with ExitStack() as stack:
             active_provider: ITranslationProvider | None = None
@@ -277,7 +282,7 @@ class TranslationOrchestrator:
                     requested_effort=options.model.effort,
                     output_lang=options.spec.output_lang,
                     bounds=bounds,
-                    segmenter_signature=_ACTIVE_EPUB_SEGMENTER_SIGNATURE,
+                    segmenter_signature=ACTIVE_EPUB_SEGMENTER_SIGNATURE,
                     force=resume.force,
                     usage_snapshot=lambda: factory.usage_snapshot(),
                 )
@@ -500,7 +505,7 @@ def panel_upload_plan(input_path: str | Path, panel_name: str) -> PanelUploadPla
     plan = plan_panel(
         resolve_panel(panel_name, config),
         book_dir=source.parent,
-        source_signature=_compute_content_signature(source),
+        source_signature=compute_content_signature(source),
         max_terms=limit,
         nominator_terms=nominator_terms,
         mode="auto",
@@ -535,7 +540,7 @@ def run_term_panel(
     plan = plan_panel(
         panel,
         book_dir=book_dir,
-        source_signature=_compute_content_signature(source),
+        source_signature=compute_content_signature(source),
         max_terms=limit,
         nominator_terms=nominator_terms,
         mode=mode,
@@ -568,13 +573,6 @@ def count_epub_segments(input_path: Path) -> int:
 def default_epub_checkpoint_dir(input_path: Path, output_path: Path) -> Path:
     """Where an EPUB run without ``--checkpoint-dir`` keeps its checkpoint."""
     return checkpoint_directory(explicit=None, input_file=input_path, output_file=output_path)
-
-
-# ── Checkpoint and batch constants ────────────────────────────
-
-_ACTIVE_EPUB_SEGMENTER_SIGNATURE = "epub-leaf-block-v4-source-only-bibliography"
-_DEFAULT_BATCH_CHARS_PRO_EPUB = 60_000
-_DEFAULT_BATCH_CHARS_STANDARD_EPUB = 60_000
 
 
 # ── Sanity probe ──────────────────────────────────────────────
@@ -824,52 +822,7 @@ def _emit_batch_sample(
     )
 
 
-def _compute_content_signature(input_file: Path) -> str:
-    with input_file.open("rb") as stream:
-        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def _compute_input_signature(input_file: Path) -> str:
-    """Legacy metadata fingerprint; never use as a content digest."""
-    stat = input_file.stat()
-    payload = f"{input_file.resolve()}|{stat.st_size}|{stat.st_mtime_ns}".encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
-
-
-# ── Configuration and progress helpers ────────────────────────
-
-
-def _resolve_positive_int_config(
-    scope: dict[str, object],
-    *,
-    key: str,
-    default: int,
-) -> int:
-    raw = scope.get(key, default)
-    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
-        raise ValueError(f"{key} must be a positive integer")
-    return raw
-
-
-def _resolve_default_batch_chars(
-    *,
-    is_pro: bool,
-    config: dict[str, object] | None,
-) -> int:
-    resilience = (config or {}).get("epub_resilience", {})
-    if not isinstance(resilience, dict):
-        resilience = {}
-    if is_pro:
-        return _resolve_positive_int_config(
-            resilience,
-            key="pro_epub_max_batch_chars",
-            default=_DEFAULT_BATCH_CHARS_PRO_EPUB,
-        )
-    return _resolve_positive_int_config(
-        resilience,
-        key="standard_epub_max_batch_chars",
-        default=_DEFAULT_BATCH_CHARS_STANDARD_EPUB,
-    )
+# ── Progress helpers ──────────────────────────────────────────
 
 
 def _format_progress_value(value: object) -> str:
