@@ -65,3 +65,4 @@ and a pointer to its successor (a current document, an ADR, an issue, or "none")
 | [2026-09-12-module-depth-tickets](2026-09-12-module-depth-tickets.md) | `docs/plans/2026-09-12-module-depth-tickets.md` | 2026-11-09 | SPEC-022 (archived) |
 | [2026-09-19-atomic-epub-save](2026-09-19-atomic-epub-save.md) | `docs/plans/2026-09-19-atomic-epub-save.md` | 2026-11-09 | `tests/unit/test_adapter_epub_source.py` |
 | [superpowers/](superpowers/plans/README.md) | `docs/superpowers/plans/` and `docs/superpowers/specs/` (15 finished AI plans and specs, moved as a batch) | 2026-11-09 | none |
+| [bookweaver-runtime-convergence/](bookweaver-runtime-convergence/map.md) | `.scratch/bookweaver-runtime-convergence/` | 2026-11-30 | [SPEC-021](../architecture/specs/SPEC-021-runtime-convergence-and-book-validation.md) |

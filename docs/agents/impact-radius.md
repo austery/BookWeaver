@@ -235,7 +235,6 @@ by that effect. Apply the Structure and Always-stop gates separately.
 | `ai/core/config.py` | `ConfigRegistry.from_json_files`, `_deep_merge`, and payload transfer in `__init__` and `to_dict`. | **Branch:** Parsing and errors in `_load_json_object` with the same successful result. **Leaf:** Dotted-key getters `get`, `get_str`, `get_bool` and `get_int`, their constants and `_dotted_lookup`, `_parse_bool_string` and `_coerce_int`. |
 | `ai/config_schema.json` | Accepted meanings of `prompt_profile`, `prompt_templates`, `gemini_api.api_key`, operative `epub_resilience` and `terminology_extraction` limits, `runtimes.disabled`, `terminology_panels` and timeout ranges that can waste requests. | **Branch:** `sanity_probe` and shape checks that preserve meanings or refuse a value before work. **Leaf:** Descriptions. The Structure gate still applies. |
 | `config/config.json.example` | | **Branch:** The shipped example guides manual setup. The Structure gate still applies. |
-| `config/prompts/default_prompt.txt`, `config/prompts/ebook_prompt.txt` | Changes that make an owner-selected prompt usable and alter prompt identity or translation behavior. | **Leaf:** The shipped prompt templates fail the EPUB template check if selected. |
 | `config/schemas/glossary_schema.json` | | **Leaf:** This standalone schema has no runtime reader. |
 | Package markers | | **Leaf:** The empty marker or docstrings in `ai/__init__.py` and the `__init__.py` files in `ai/adapters/`, `ai/adapters/providers/`, `ai/adapters/sources/`, `ai/core/`, `ai/ports/` and `ai/shared/`. |
 | `pyproject.toml`, `uv.lock`, `tach.toml` | Dependency bounds, Python baseline or major upgrades that can cause a hard-to-recover runtime effect. | **Branch:** Build and boundary changes with only a fail-loud effect on their consumers. Verifier changes still stop. |
@@ -249,12 +248,6 @@ by that effect. Apply the Structure and Always-stop gates separately.
 Not yet mapped, so treat these as **Unknown** and name the missing evidence in
 the PR:
 
-- **Remaining legacy files:** `benchmark_models.py` and `ai/gemini_provider.py`
-  (they read the `page*.md` chunks of the retired PDF path and no longer run; kept
-  until an EPUB-based benchmark replaces them), and the committed
-  `glossary_auto.json` (no runtime reader found by search). Deleting them is an
-  owner decision. `08_epub_roundtrip_baseline.py` is an evaluation asset (Always
-  stop).
 - Minor-version upgrades in `uv.lock`.
 - Any path this table does not name.
 
