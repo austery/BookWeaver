@@ -16,6 +16,7 @@
 /tests/runtime_fakes.py @austery
 /tests/conftest.py @austery
 /08_epub_roundtrip_baseline.py @austery
+/docs/_archive/2026-04-03-* @austery
 /docs/plans/2026-09-07-* @austery
 /docs/plans/2026-11-07-antigravity-1.5.3-compatibility-probe.md @austery
 
@@ -38,6 +39,8 @@
 /ai/core/config.py @austery
 /config/config.json.example @austery
 /ai/adapters/providers/antigravity_provider.py @austery
+/ai/adapters/providers/claude_code_provider.py @austery
+/ai/adapters/providers/codex_provider.py @austery
 /ai/adapters/providers/subscription_cli_provider.py @austery
 /ai/runtime_factory.py @austery
 /ai/local_api.py @austery
