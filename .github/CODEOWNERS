@@ -39,6 +39,8 @@
 /ai/core/config.py @austery
 /config/config.json.example @austery
 /ai/adapters/providers/antigravity_provider.py @austery
+/ai/adapters/providers/claude_code_provider.py @austery
+/ai/adapters/providers/codex_provider.py @austery
 /ai/adapters/providers/subscription_cli_provider.py @austery
 /ai/runtime_factory.py @austery
 /ai/local_api.py @austery

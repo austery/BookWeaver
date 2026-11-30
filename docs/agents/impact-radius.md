@@ -177,11 +177,16 @@ A loud failure that a revert and rerun can fix is Branch or Leaf. If a failure
 appears after the run spends quota or overwrites a file, classify the change
 by that effect. Apply the Structure and Always-stop gates separately.
 
+A symbol or behavior in a listed file that neither column below names is
+Unknown until the map names it. A new or changed local API endpoint, CLI
+command or flag that starts a run, spends quota or accepts paid consent is
+Trunk.
+
 | Radius | In this repository |
 | --- | --- |
 | **Trunk** | The behaviors in the Trunk column below. |
 | **Branch** | Behavior limited to a named runtime, caller or tool, with a visible failure or a result that can be rebuilt locally. Provide containment evidence before automatic merge. |
-| **Leaf** | Isolated helpers, fixtures and display text as listed below. Test additions under `tests/` that leave existing assertions, fixtures and thresholds unchanged. Documentation that states no rule and backs no decision, including `README.md`, [Current product state](../guides/current-state.md) and other files under `docs/guides/`, and design and implementation plans under `docs/plans/`. Typo or link fixes outside specs, `AGENTS.md`, `GLOSSARY.md` and `docs/agents/`. A PR that changes only status or progress in an approved spec, such as a status field, checkboxes or links to delivered PRs, is Leaf if it leaves requirement text intact. Any change to the requirement text is Always stop. Evidence records are Always stop. |
+| **Leaf** | Isolated helpers, fixtures and display text as listed below. Test additions under `tests/` that leave existing assertions, fixtures and thresholds unchanged. Documentation that states no rule and backs no decision, including `README.md`, [Current product state](../guides/current-state.md), and design and implementation plans under `docs/plans/`. Typo or link fixes outside specs, `AGENTS.md`, `GLOSSARY.md` and `docs/agents/`. A PR that changes only status or progress in an approved spec, such as a status field, checkboxes or links to delivered PRs, is Leaf if it leaves requirement text intact. A status value that records owner acceptance (such as `Accepted`) is not Leaf: it stays Always stop. Any change to the requirement text is Always stop. Evidence records are Always stop. A sentence in `current-state.md` that also appears under "Standing rules" in `AGENTS.md` is policy: change it in `AGENTS.md` first; an edit to the copy alone is not Leaf. |
 
 ### Application entry points and model registry
 
@@ -237,7 +242,7 @@ by that effect. Apply the Structure and Always-stop gates separately.
 | `config/config.json.example` | | **Branch:** The shipped example guides manual setup. The Structure gate still applies. |
 | `config/schemas/glossary_schema.json` | | **Leaf:** This standalone schema has no runtime reader. |
 | Package markers | | **Leaf:** The empty marker or docstrings in `ai/__init__.py` and the `__init__.py` files in `ai/adapters/`, `ai/adapters/providers/`, `ai/adapters/sources/`, `ai/core/`, `ai/ports/` and `ai/shared/`. |
-| `pyproject.toml`, `uv.lock`, `tach.toml` | Dependency bounds, Python baseline or major upgrades that can cause a hard-to-recover runtime effect. | **Branch:** Build and boundary changes with only a fail-loud effect on their consumers. Verifier changes still stop. |
+| `pyproject.toml`, `uv.lock`, `tach.toml` | `pyproject.toml` dependency bounds and the Python baseline, major upgrades in `uv.lock`, and `tach.toml` boundaries. The CLI wheel and `scripts/verify_installed_runtime.py` depend on them. | Minor-version upgrades in `uv.lock` are Unknown (below). Verifier changes still stop. |
 | `00_extract_glossary.py` | Consent, provider, source and caller-selected destination, extraction mode and size, and the live `translate` callback in `main`. | **Branch:** Status and audit wording and parser presentation with the same selection and disclosure. |
 | `08_epub_roundtrip_baseline.py` | The caller-selected destination and publication through `repack_epub` in `main`. | **Branch:** `_collect_manifest_paths`, `_collect_xhtml_docs`, `_validate_baseline_integrity` and parsing that preserves paths. This evaluation asset still stops. |
 | `generate_test_epub.py` | Caller-selected destination and write in `build_epub` and its CLI. | **Leaf:** Synthetic content, fixture ZIP layout and summary output. |
@@ -308,7 +313,8 @@ the PR:
   `docs/architecture/decisions/`. Any change to requirement text in an approved
   spec under `docs/architecture/specs/` is Always stop. A PR that changes only
   the status or progress of an approved spec, such as a status field, checkboxes
-  or links to delivered PRs, is Leaf if it leaves requirement text intact.
+  or links to delivered PRs, is Leaf if it leaves requirement text intact. A
+  status value that records owner acceptance stays Always stop.
 
 ## Verification notes
 

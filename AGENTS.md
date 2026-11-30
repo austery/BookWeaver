@@ -1,6 +1,6 @@
 # BookWeaver contributor notes
 
-Read [Current product state](docs/guides/current-state.md) for what BookWeaver does now, and update it in the same PR that changes behavior.
+Read [Current product state](docs/guides/current-state.md) for what BookWeaver does now.
 
 ## Standing rules
 
