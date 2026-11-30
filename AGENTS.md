@@ -8,6 +8,7 @@ Read [Current product state](docs/guides/current-state.md) for what BookWeaver d
 - A glossary without any tier must render byte-identically (`tests/unit/test_core_glossary.py`).
 - Repeat the [Claude Code request capture](docs/plans/2026-11-09-claude-code-request-capture.md) after a Claude Code upgrade (nothing enforces this yet: issue 91).
 - Paid API construction is authorization-gated by `ai/runtime_factory.py`.
+- To compare models on one book, use separate output folders.
 - No automatic paid fallback.
 - No live API tests without separate authorization.
 - Never automatically overwrite ignored user configuration.

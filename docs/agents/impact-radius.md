@@ -173,7 +173,8 @@ hard-to-recover effect through an existing entry point:
 6. Produce plausible but wrong translation, terminology, alignment or book
    content while checks still pass.
 
-A loud failure that a revert and rerun can fix is Branch or Leaf. If a failure
+Unless a row below names it Trunk, a loud failure that a revert and rerun can
+fix is Branch or Leaf. If a failure
 appears after the run spends quota or overwrites a file, classify the change
 by that effect. Apply the Structure and Always-stop gates separately.
 
@@ -226,7 +227,7 @@ Trunk.
 | `ai/glossary_injector.py` | Glossary selection and prompt rendering in `GlossaryInjector.__init__` and `format_block`. | **Leaf:** Docstrings. |
 | `ai/glossary_extractor.py` | `locate_index_and_toc`, `_select_scored_index`, `has_usable_index`, `body_documents`, `_collect_spine_blocks` for text and order, and `book_title`. Extraction templates and prompt and reply builders, including the output fields exposed by `_validate_and_parse_glossary`. `extract_glossary_from_epub` and `_write_glossary` control calls and can replace a cache or a caller-selected file. | **Branch:** Progress notices, returned statistics, and spine-block labels and weights that preserve text and order. |
 | `ai/core/index_signal_scorer.py` | Scoring patterns and weights, `_STRONG_CANDIDATE_THRESHOLD`, `score_document` and `is_strong_candidate`. | **Branch:** Diagnostic presentation that preserves scores and ranking. |
-| `ai/core/local_glossary_candidates.py` | | **Branch:** `TextBlock`, which `ai/glossary_extractor.py` uses for Deep Scan. **Leaf:** `build_local_glossary_candidates`, `LocalGlossaryCandidate`, `_is_valid_term`, `_STOPWORDS` and the ranking regexes. |
+| `ai/core/local_glossary_candidates.py` | | **Branch:** `TextBlock`, which `ai/glossary_extractor.py` uses for Deep Scan, and the module-level `LocalGlossaryCandidate`, `_is_valid_term`, `_STOPWORDS` and ranking regexes (they load when `TextBlock` is imported). **Leaf:** `build_local_glossary_candidates`, which has no production caller. |
 | `ai/term_extraction.py` | `DEFAULT_TERM_LIMIT`, `_glossary_mode`, `configured_term_limit`, `panel_term_limits`, `glossary_cache_path`, `GlossaryPlan.needs_extraction`, `plan_glossary`, `_plan_panel_glossary` and `extract_glossary`. | **Branch:** `report_reuse`, `announce_extraction` and plan layout that preserves model, limits, path and reuse. |
 | `ai/term_panel.py` | `resolve_panel`, `panel_identity`, `PanelPlan.glossary_path` and `.reused`, `plan_panel`, `_refuse_disabled_members`, `run_panel` and `_write_atomic` for cached replies and the glossary. Reply content and destination are Trunk. | **Branch:** `PanelPlan.describe`, `.audit` and `.report_path`, `_describe`, `_plan_text` and report-only fields in `PanelOutcome` within the same cache, destination and disclosure boundaries. |
 | `ai/core/term_panel.py` | `RULE_VERSION`, `SENTENCE_SELECTION_VERSION`, candidate normalization and merge in `term_key` and `merge_nominations`, `select_sentences`, `JUDGE_INSTRUCTIONS`, `build_judge_prompt`, `chunk_candidates`, `parse_judge_reply`, `aggregate` and vote and tie-break helpers. | **Branch:** Report-only labels and metrics, and record layout with the same vote and selection values. |
