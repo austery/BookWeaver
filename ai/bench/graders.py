@@ -12,10 +12,14 @@ from typing import Literal
 
 from ai.epub_package import EpubPackageModel, validate_package_structure
 from ai.ports.source import Segment, TranslatedSegment
-from ai.shared.output_checks import count_cjk, has_format_leakage
+from ai.shared.output_checks import count_cjk
 
 type GraderClass = Literal["output_contract", "content_check"]
 type Metric = int | float | None
+
+_ARTIFACT_REFERENCE = re.compile(
+    r"""(?:file://|antigravity-cli/brain/)[^\s<>"'`()\[\]，。；：！？、]*"""
+)
 
 
 @dataclass(frozen=True)
@@ -107,11 +111,12 @@ def grade_omission(
 def grade_untranslated_english(
     translations: Sequence[TranslatedSegment], config: GraderConfig = GraderConfig()
 ) -> GraderResult:
-    """G4: for Chinese targets, require both low CJK density and a long English run."""
+    """G4: flag long English runs in low-density targets or copied from the source."""
     word = rf"[A-Za-z]{{{config.english_word_min_letters},}}"
+    # Look ahead to find overlapping runs of the minimum length.
     english_run = re.compile(
-        rf"(?<![A-Za-z0-9_]){word}(?:\s+{word}){{{config.english_run_words - 1},}}"
-        r"(?![A-Za-z0-9_])"
+        rf"(?=(?<![A-Za-z0-9_])({word}(?:\s+{word}){{{config.english_run_words - 1}}})"
+        r"(?![A-Za-z0-9_]))"
     )
     ids: list[str] = []
     low_density_count = 0
@@ -125,10 +130,15 @@ def grade_untranslated_english(
         density = count_cjk(target) / max(len(target) - ascii_letters, 1)
         min_density = density if min_density is None else min(min_density, density)
         low_density = density < config.min_cjk_density
-        has_english_run = english_run.search(target) is not None
         low_density_count += low_density
-        english_run_count += has_english_run
-        if low_density and has_english_run:
+        target_runs = {" ".join(run.lower().split()) for run in english_run.findall(target)}
+        if not target_runs:
+            continue
+        english_run_count += 1
+        source_runs = (
+            " ".join(match[1].lower().split()) for match in english_run.finditer(segment.original)
+        )
+        if low_density or not target_runs.isdisjoint(source_runs):
             ids.append(segment.id)
     return _grade_segments(
         "content_check",
@@ -141,10 +151,27 @@ def grade_untranslated_english(
     )
 
 
+def _artifact_references(text: str) -> set[str]:
+    return {reference.rstrip(".,;:!?") for reference in _ARTIFACT_REFERENCE.findall(text)}
+
+
 def grade_format_leakage(translations: Sequence[TranslatedSegment]) -> GraderResult:
-    """G5: reject fences and artifact references using the runtime probe's rule."""
-    ids = [segment.id for segment in translations if has_format_leakage(segment.translated)]
-    return _grade_segments("output_contract", {"format_leakage_count": len(ids)}, ids)
+    """G5: reject added fences and artifact references, and count added ASCII quotes."""
+    ids: list[str] = []
+    ascii_double_quote_count = 0
+    for segment in translations:
+        source = segment.original
+        target = segment.translated
+        ascii_double_quote_count += max(0, target.count('"') - source.count('"'))
+        if target.count("```") > source.count("```") or (
+            _artifact_references(target) - _artifact_references(source)
+        ):
+            ids.append(segment.id)
+    return _grade_segments(
+        "output_contract",
+        {"format_leakage_count": len(ids), "ascii_double_quote_count": ascii_double_quote_count},
+        ids,
+    )
 
 
 def grade_term_usage(

@@ -104,6 +104,47 @@ def test_untranslated_english(text: str, passed: bool) -> None:
     assert result.offending_segment_ids == (() if passed else ("a",))
 
 
+def test_untranslated_english_rejects_half_translated_segment() -> None:
+    copied = (
+        "The second sentence was never translated because the model stopped early before finishing."
+    )
+    source = (
+        "The core question of the history of political thought is how to understand the relation "
+        f"between community and individual. {copied}"
+    )
+    result = grade_untranslated_english(
+        [
+            TranslatedSegment(
+                "a", source, f"政治思想史的核心问题在于如何理解共同体与个人的关系。 {copied}"
+            )
+        ]
+    )
+    assert not result.passed
+    assert result.metrics["low_cjk_density_count"] == 0
+    assert result.offending_segment_ids == ("a",)
+
+
+def test_untranslated_english_finds_copied_words_inside_a_longer_run() -> None:
+    segment = TranslatedSegment(
+        "a",
+        "The model stopped early before.",
+        "译文内容。 Maybe MODEL\tSTOPPED\nEARLY  BEFORE editing.",
+    )
+    result = grade_untranslated_english([segment])
+    assert result.offending_segment_ids == ("a",)
+    assert grade_untranslated_english([segment], GraderConfig(english_run_words=5)).passed
+    assert grade_untranslated_english(
+        [replace(segment, original="Premodel stopped early before.")]
+    ).passed
+
+
+def test_untranslated_english_allows_short_book_title() -> None:
+    segment = TranslatedSegment(
+        "a", "She read Silent Spring yesterday.", "她昨天读了《Silent Spring》。"
+    )
+    assert grade_untranslated_english([segment]).passed
+
+
 @pytest.mark.parametrize(
     ("text", "leaks"),
     [
@@ -123,6 +164,34 @@ def test_format_leakage_matches_probe(text: str, leaks: bool) -> None:
     assert probe_problems([text, *PROBE_SAMPLES[1:]], expect_chinese=False) == (
         ["segment 1 contains a fence or artifact link"] if leaks else []
     )
+
+
+def test_format_leakage_allows_only_as_many_fences_as_the_source() -> None:
+    code = "```python\nprint(x)\n```"
+    segment = TranslatedSegment("a", f"Example:\n{code}", f"示例：\n{code}")
+    assert grade_format_leakage([segment]).passed
+    extra_fence = replace(segment, translated=f"{segment.translated}\n```")
+    assert grade_format_leakage([extra_fence]).offending_segment_ids == ("a",)
+
+
+@pytest.mark.parametrize("prefix", ["file:///tmp/", "antigravity-cli/brain/"])
+def test_format_leakage_compares_artifact_references_with_source(prefix: str) -> None:
+    segment = TranslatedSegment("a", f"See {prefix}output.", f"请看 {prefix}output。")
+    assert grade_format_leakage([segment]).passed
+    new_reference = replace(segment, translated=f"请看 {prefix}output2。")
+    assert grade_format_leakage([new_reference]).offending_segment_ids == ("a",)
+
+
+def test_format_leakage_records_extra_ascii_double_quotes_per_segment() -> None:
+    result = grade_format_leakage(
+        [
+            TranslatedSegment("a", 'Use "names".', '使用 "名字" 和 "姓氏"。'),
+            TranslatedSegment("b", 'Say "here".', "说“这里”。"),
+            TranslatedSegment("c", "Say hello.", '说"你好"。'),
+        ]
+    )
+    assert result.passed
+    assert result.metrics == {"format_leakage_count": 0, "ascii_double_quote_count": 4}
 
 
 def test_probe_preserves_language_and_format_diagnostics() -> None:

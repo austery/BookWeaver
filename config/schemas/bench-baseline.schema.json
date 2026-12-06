@@ -205,6 +205,9 @@
         "format_leakage_count": {
           "$ref": "#/$defs/count"
         },
+        "ascii_double_quote_count": {
+          "$ref": "#/$defs/count"
+        },
         "fixed_term_matches": {
           "$ref": "#/$defs/count"
         },
