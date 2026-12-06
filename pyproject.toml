@@ -16,6 +16,7 @@ api = [
     "python-multipart>=0.0.20",
     "uvicorn>=0.54.0",
 ]
+bench = ["jsonschema>=4.23"]
 
 [tool.uv]
 package = true
@@ -30,8 +31,8 @@ ai = ["config_schema.json"]
 dev = [
     # The api extra, so CI runs the HTTP tests with the same bounds users install.
     "bookweaver[api]",
+    "bookweaver[bench]",
     "httpx>=0.28.1",
-    "jsonschema>=4.23",
     # CommonMark parser for scripts/check_doc_links.py (already locked through rich).
     "markdown-it-py>=4.0.0",
     "pytest>=9.0.3",

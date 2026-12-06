@@ -250,7 +250,7 @@ def bench_main(tokens: list[str]) -> None:
     except ModuleNotFoundError as exc:
         if exc.name != "jsonschema":
             raise
-        parser.error("Benchmark commands need jsonschema. Run them via uv run in the repo.")
+        parser.error("Benchmark commands need jsonschema. Run uv sync --extra bench in the repo.")
     try:
         root = checkout_root()
         if args.command == "plan":

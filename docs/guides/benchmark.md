@@ -1,13 +1,14 @@
 # Chapter benchmarks
 
-Run the benchmark from a BookWeaver checkout with `uv run`. Copy
+Run `uv sync --extra bench` in the BookWeaver checkout if you installed without
+the dev dependencies. Run the benchmark with `uv run`. Copy
 `bench/books.local.example.json` to `bench/books.local.json` and point each book
 ID at a local EPUB. Relative paths start at the checkout root.
 
 ## Plan, approve, run
 
 ```sh
-uv run bookweaver bench plan --trigger model --suite smoke --candidate agy-flash-medium
+uv run bookweaver bench plan --trigger model --suite standard --candidate agy-flash-medium --repeat 3
 uv run bookweaver bench run --plan PLAN_FILE --approve SHA256
 ```
 
@@ -15,6 +16,13 @@ Use the path and hash printed by `plan`. Review the two configurations,
 `repeat`, and the call limits before running. The plan pins the EPUB contents,
 chapter indexes, glossary, effective prompts, and runtime versions. Planning
 checks the installed CLI version. Model calls start in `run`, after approval.
+
+The templates in `bench/plans/` use Antigravity 1.5.25 with Gemini 4 Hydrogen
+at low effort as the reference. The model template compares low and medium
+effort. The runtime template uses 1.5.26 as an example alternate version. The
+template hashes are placeholders. `bench plan` regenerates the prompt and
+glossary hashes from the effective inputs and records the installed runtime
+versions.
 
 The estimate covers the planned batches and up to one compatibility probe per
 CLI configuration. Splits can add calls. The default shared limit is 30

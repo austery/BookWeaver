@@ -260,7 +260,8 @@ cli.main(['bench', 'plan', '--trigger', 'model', '--suite', 'smoke', '--candidat
     result = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True)
     assert result.returncode == 2, result.stderr
     assert json.loads(result.stdout)
-    assert "via uv run in the repo" in result.stderr
+    assert "Benchmark commands need jsonschema." in result.stderr
+    assert "uv sync --extra bench" in result.stderr
 
 
 def test_metered_requests_require_separate_consent_and_reserve_the_cost_ceiling(

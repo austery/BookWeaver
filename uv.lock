@@ -103,12 +103,15 @@ api = [
     { name = "python-multipart" },
     { name = "uvicorn" },
 ]
+bench = [
+    { name = "jsonschema" },
+]
 
 [package.dev-dependencies]
 dev = [
     { name = "bookweaver", extra = ["api"] },
+    { name = "bookweaver", extra = ["bench"] },
     { name = "httpx" },
-    { name = "jsonschema" },
     { name = "markdown-it-py" },
     { name = "pytest" },
     { name = "ruff" },
@@ -120,16 +123,17 @@ requires-dist = [
     { name = "any-llm-sdk", extras = ["anthropic", "gemini", "openai"], specifier = "==1.46.0" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.162.2" },
     { name = "google-genai", specifier = ">=2.17.0" },
+    { name = "jsonschema", marker = "extra == 'bench'", specifier = ">=4.23" },
     { name = "python-multipart", marker = "extra == 'api'", specifier = ">=0.0.20" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.54.0" },
 ]
-provides-extras = ["api"]
+provides-extras = ["api", "bench"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "bookweaver", extras = ["api"] },
+    { name = "bookweaver", extras = ["bench"] },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "jsonschema", specifier = ">=4.23" },
     { name = "markdown-it-py", specifier = ">=4.0.0" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "ruff", specifier = ">=0.12.12" },

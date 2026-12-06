@@ -87,7 +87,7 @@ def test_canonical_json_binds_pins_and_resolves_budget_defaults(
         {"allow_paid_api": True},
         {"candidate": {"id": "other-model", "effort": "low", "segmenter_version": "other"}},
         {"candidate": {"id": "other-model", "effort": "low", "glossary_sha256": "f" * 64}},
-        {"candidate": {"id": "claude-sonnet-5-5", "effort": "low"}},
+        {"candidate": {"id": "gemini-4-hydrogen", "effort": "low"}},
     ],
 )
 def test_rejects_invalid_plans(tmp_path: Path, model_plan: dict, invalid: dict) -> None:
