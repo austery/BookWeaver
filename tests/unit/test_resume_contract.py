@@ -174,7 +174,7 @@ def test_a_saved_record_keeps_every_provenance_field(tmp_path: Path) -> None:
         "profile": "flash",
         "provider": "cli",
         "backend": "gemini_cli",
-        "model": "gemini-3.8-flash-low",
+        "model": "gemini-4-hydrogen-low",
         "effort": "low",
         "runtime_version": "offline-runtime-1",
         "requested_effort": "low",

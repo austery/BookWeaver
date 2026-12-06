@@ -84,7 +84,7 @@ def test_epub_application_resumes_without_constructing_provider(tmp_path: Path) 
             remaining_chars: int,
         ) -> ITranslationProvider:
             self.calls += 1
-            assert model.model_id == "gemini-3.8-flash-low"
+            assert model.model_id == "gemini-4-hydrogen-low"
             return Provider()
 
     source = tmp_path / "book.epub"

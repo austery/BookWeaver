@@ -65,7 +65,7 @@ class PanelAndTranslator(FakeMembers):
                     return ["花园译文。" for _ in segments]
 
             return Translator()
-        if model.model_id == "gemini-4-argon-low":  # single-model extraction (Pro)
+        if model.model_id == "gemini-4-neon-low":  # single-model extraction (Pro)
 
             class Extractor(ITranslationProvider):
                 def translate_batch(
@@ -145,7 +145,7 @@ def test_term_panel_chooses_terms_and_translates_in_one_command(book: Path, tmp_
     assert (panel["name"], panel["reused"]) == ("three-vendor", False)
     assert summary.glossary_used.parent.name == panel["identity"]
     assert panel["members"] == [
-        {"role": "nominator", "preset": "agy-flash-low", "model": "gemini-3.8-flash-low"},
+        {"role": "nominator", "preset": "agy-flash-low", "model": "gemini-4-hydrogen-low"},
         {"role": "nominator", "preset": "codex-gpt-6.1-sol-low", "model": "gpt-6.1-sol-low"},
         {"role": "nominator", "preset": "claude-opus-5-5-low", "model": "claude-opus-5-5-low"},
         {"role": "judge", "preset": "codex-gpt-6.1-sol-low", "model": "gpt-6.1-sol-low"},
@@ -229,7 +229,7 @@ def test_the_panel_replaces_extraction_the_configuration_turns_on(
     _translate(book, tmp_path / "out.epub", factory, config=config)
 
     assert ("pro", "extract") not in factory.calls
-    assert "gemini-4-argon-low" not in {model for model, _ in factory.created}
+    assert "gemini-4-neon-low" not in {model for model, _ in factory.created}
 
 
 def test_a_disabled_member_stops_the_panel_and_the_audit_names_the_panel(
@@ -286,7 +286,7 @@ def test_a_disabled_translation_runtime_fails_before_any_call(book: Path, tmp_pa
     config = {"runtimes": {"disabled": ["antigravity"]}}
 
     with pytest.raises(
-        ValueError, match=r"translation model \(gemini-3.8-flash-low\) runs on antigravity"
+        ValueError, match=r"translation model \(gemini-4-hydrogen-low\) runs on antigravity"
     ):
         _translate(book, tmp_path / "out.epub", factory, config=config, glossary=GlossarySpec())
     assert factory.created == []

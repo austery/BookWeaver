@@ -77,7 +77,7 @@ def test_authentication_status_stops_application_without_persisting(
     executable.write_text(
         "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
         'if sys.argv[1:] == ["--version"]: print("1.1.27")\n'
-        'elif sys.argv[1:] == ["models"]: print("gemini-3.8-flash-low")\n'
+        'elif sys.argv[1:] == ["models"]: print("gemini-4-hydrogen-low")\n'
         "else:\n"
         f'    with Path({str(calls)!r}).open("a") as f: f.write("call\\n")\n'
         '    print("not logged in")\n'
@@ -228,7 +228,7 @@ def test_cross_provider_resume_preserves_provenance_and_paid_noop(tmp_path: Path
     before = checkpoint.read_bytes()
     records = json.loads(before)["segments"].values()
     assert {record["provider"] for record in records} == {"cli", "gemini"}
-    assert {record["model"] for record in records} == {"gemini-3.8-flash-low", "gemini-2.5-flash"}
+    assert {record["model"] for record in records} == {"gemini-4-hydrogen-low", "gemini-2.5-flash"}
     # The production paid factory must not ask permission or construct a client on full restore.
     result = TranslationOrchestrator().translate(
         source, output, replace(api, provider=ProviderSpec(name="gemini")), input_format="epub"

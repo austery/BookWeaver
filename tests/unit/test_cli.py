@@ -804,10 +804,10 @@ class TestNamedPresets:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         captured = self._capture(monkeypatch)
-        entry_module.main(["book.epub", "--output", "out.epub", "--preset", "agy-pro-high"])
+        entry_module.main(["book.epub", "--output", "out.epub", "--preset", "agy-pro-medium"])
         assert captured == {
             "model": "pro",
-            "effort": "high",
+            "effort": "medium",
             "provider": "cli",
             "allow_paid_api": False,
         }
@@ -854,7 +854,7 @@ class TestNamedPresets:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with pytest.raises(SystemExit):
-            entry_module.main(["book.epub", "--output", "o.epub", "--preset", "agy-pro-medium"])
+            entry_module.main(["book.epub", "--output", "o.epub", "--preset", "agy-pro-high"])
         assert "agy-flash-low" in capsys.readouterr().err
 
     def test_presets_command_lists_the_default_preset_first(
@@ -869,7 +869,7 @@ class TestNamedPresets:
             "cli",
             "flash",
             "low",
-            "gemini-3.8-flash-low",
+            "gemini-4-hydrogen-low",
             "default",
         ]
 

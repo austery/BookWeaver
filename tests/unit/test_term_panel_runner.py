@@ -189,7 +189,7 @@ def test_a_three_vendor_panel_writes_a_tiered_glossary_and_a_report(tmp_path: Pa
     # One readiness check per preset; Sol and Opus serve as nominator and judge.
     assert sorted(members.checked) == [
         "claude-opus-5-5-low",
-        "gemini-3.8-flash-low",
+        "gemini-4-hydrogen-low",
         "gpt-6.1-sol-low",
     ]
     assert [kind for _, kind in members.calls] == ["nominate"] * 3 + ["judge"] * 2

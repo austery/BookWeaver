@@ -6,13 +6,22 @@ from pathlib import Path
 import pytest
 
 from ai.adapters.providers.antigravity_provider import AntigravityProvider
-from ai.model_profiles import CERTIFIED_AGY_MODELS, resolve_profile
+from ai.model_profiles import resolve_profile
 from ai.ports.provider import (
     ProviderAuthenticationError,
     ProviderQuotaError,
     ProviderTimeoutError,
     ProviderUnavailableError,
     TranslationError,
+)
+
+# Test seeds, independent of the production registry: the seeded/unseeded behaviour is under test.
+_SEEDS = frozenset(
+    {
+        ("1.1.27", "gemini-4-hydrogen-low"),
+        ("1.5.3", "gemini-4-hydrogen-low"),
+        ("1.5.3", "gemini-4-neon-low"),
+    }
 )
 
 
@@ -22,7 +31,7 @@ def test_temp_file_protocol_returns_ordered_translations_and_cleans_up(tmp_path:
         "#!/usr/bin/env python3\n"
         "import pathlib, sys\n"
         'if sys.argv[1:] == ["models"]:\n'
-        '    print("gemini-3.8-flash-low\\tGemini 3.8 Flash (Low)")\n'
+        '    print("gemini-4-hydrogen-low\\tGemini 4 Hydrogen (Low)")\n'
         'elif sys.argv[1:] == ["--version"]:\n'
         '    print("1.1.27")\n'
         "else:\n"
@@ -38,7 +47,7 @@ def test_temp_file_protocol_returns_ordered_translations_and_cleans_up(tmp_path:
         resolve_profile(),
         executable=str(executable),
         temp_root=workspace,
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     assert provider.translate_batch(["garden", "moon"], system_prompt="Translate to Chinese") == [
         "花园",
@@ -67,7 +76,7 @@ def test_failure_cleans_prompt_and_does_not_retry(
     executable.write_text(
         "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
         'if sys.argv[1:] == ["--version"]: print("1.1.27")\n'
-        'elif sys.argv[1:] == ["models"]: print("gemini-3.8-flash-low")\n'
+        'elif sys.argv[1:] == ["models"]: print("gemini-4-hydrogen-low")\n'
         f'else:\n    with Path({str(calls)!r}).open("a") as stream: stream.write("call\\n")\n'
         f"    {behavior}\n"
     )
@@ -80,7 +89,7 @@ def test_failure_cleans_prompt_and_does_not_retry(
         temp_root=workspace,
         timeout_seconds=0.2,
         outer_grace_seconds=0,
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     with pytest.raises(error):
         provider.translate_batch(["garden", "moon"], system_prompt="Translate")
@@ -93,17 +102,17 @@ def test_missing_model_stops_before_translation(tmp_path: Path) -> None:
     executable.write_text(
         "#!/usr/bin/env python3\nimport sys\n"
         'assert sys.argv[1:] in (["--version"], ["models"])\n'
-        'print("1.1.27" if sys.argv[1] == "--version" else "gemini-4-argon-low")\n'
+        'print("1.1.27" if sys.argv[1] == "--version" else "gemini-4-neon-low")\n'
     )
     executable.chmod(0o700)
     with pytest.raises(ProviderUnavailableError, match="absent"):
         AntigravityProvider(
-            resolve_profile(), executable=str(executable), certified_models=CERTIFIED_AGY_MODELS
+            resolve_profile(), executable=str(executable), certified_models=_SEEDS
         ).translate_batch(["garden"], system_prompt="Translate")
 
 
 def _fake_agy(
-    tmp_path: Path, *, version: str, reply: str, roster: str = "gemini-3.8-flash-low"
+    tmp_path: Path, *, version: str, reply: str, roster: str = "gemini-4-hydrogen-low"
 ) -> tuple[Path, Path]:
     """Fake runtime that logs each argv and answers segment-tag or %% delimiter prompts.
 
@@ -148,11 +157,11 @@ def _model_calls(log: Path) -> list[list[str]]:
 def test_effort_is_passed_once_with_the_model_family(tmp_path: Path) -> None:
     executable, log = _fake_agy(tmp_path, version="1.5.3", reply="translate")
     provider = AntigravityProvider(
-        resolve_profile(), executable=str(executable), certified_models=CERTIFIED_AGY_MODELS
+        resolve_profile(), executable=str(executable), certified_models=_SEEDS
     )
     assert provider.translate_batch(["garden"], system_prompt="Translate") == ["译文1"]
     [argv] = _model_calls(log)
-    assert argv[argv.index("--model") + 1] == "gemini-3.8-flash"
+    assert argv[argv.index("--model") + 1] == "gemini-4-hydrogen"
     assert argv.count("--effort") == 1
     assert argv[argv.index("--effort") + 1] == "low"
 
@@ -164,18 +173,18 @@ def test_unknown_version_is_probed_once_then_certified(tmp_path: Path) -> None:
         resolve_profile(),
         executable=str(executable),
         certification_path=cache,
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     assert provider.translate_batch(["garden"], system_prompt="Translate") == ["译文1"]
     assert len(_model_calls(log)) == 2  # synthetic probe, then the book batch
     assert provider.runtime_version == "9.9.9"
-    assert "9.9.9" in cache.read_text() and "gemini-3.8-flash-low" in cache.read_text()
+    assert "9.9.9" in cache.read_text() and "gemini-4-hydrogen-low" in cache.read_text()
 
     second = AntigravityProvider(
         resolve_profile(),
         executable=str(executable),
         certification_path=cache,
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     second.translate_batch(["moon"], system_prompt="Translate")
     assert len(_model_calls(log)) == 3  # cached certification: no second probe
@@ -189,7 +198,7 @@ def test_failed_probe_stops_before_any_book_batch(tmp_path: Path) -> None:
         executable=str(executable),
         certification_path=cache,
         protocol="delimiter",  # the fixed Chinese probe prompt rejects untranslated output
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     with pytest.raises(ProviderUnavailableError, match="compatibility probe"):
         provider.translate_batch(["garden"], system_prompt="Translate")
@@ -205,7 +214,7 @@ def test_delimiter_protocol_probe_is_certified_separately(tmp_path: Path) -> Non
         executable=str(executable),
         certification_path=cache,
         protocol="delimiter",
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     assert provider.translate_batch(["garden", "moon"], system_prompt="Extract") == [
         "译文1",
@@ -218,26 +227,26 @@ def test_delimiter_protocol_probe_is_certified_separately(tmp_path: Path) -> Non
 def test_argv_never_carries_the_suffixed_model_id(tmp_path: Path) -> None:
     executable, log = _fake_agy(tmp_path, version="1.5.3", reply="translate")
     AntigravityProvider(
-        resolve_profile(), executable=str(executable), certified_models=CERTIFIED_AGY_MODELS
+        resolve_profile(), executable=str(executable), certified_models=_SEEDS
     ).translate_batch(["garden"], system_prompt="Translate")
     [argv] = _model_calls(log)
-    assert "gemini-3.8-flash-low" not in argv
+    assert "gemini-4-hydrogen-low" not in argv
 
 
 def test_seeded_version_still_probes_an_unseeded_model(tmp_path: Path) -> None:
     executable, log = _fake_agy(
-        tmp_path, version="1.5.3", reply="translate", roster="gemini-4-argon-high"
+        tmp_path, version="1.5.3", reply="translate", roster="gemini-4-neon-medium"
     )
     cache = tmp_path / "certifications.json"
     provider = AntigravityProvider(
-        resolve_profile("pro", effort="high"),
+        resolve_profile("pro", effort="medium"),
         executable=str(executable),
         certification_path=cache,
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     provider.translate_batch(["garden"], system_prompt="Translate")
     assert len(_model_calls(log)) == 2  # probe for the unseeded pair, then the book batch
-    assert "gemini-4-argon-high" in cache.read_text()
+    assert "gemini-4-neon-medium" in cache.read_text()
 
 
 def test_each_protocol_needs_its_own_pass(tmp_path: Path) -> None:
@@ -249,7 +258,7 @@ def test_each_protocol_needs_its_own_pass(tmp_path: Path) -> None:
             executable=str(executable),
             certification_path=cache,
             protocol=protocol,
-            certified_models=CERTIFIED_AGY_MODELS,
+            certified_models=_SEEDS,
         ).translate_batch(["garden", "moon"], system_prompt="Translate")
     assert len(_model_calls(log)) == 4  # a segment_tags pass does not certify delimiter
 
@@ -260,7 +269,7 @@ def test_probe_parse_error_halts_instead_of_splitting(tmp_path: Path) -> None:
         resolve_profile(),
         executable=str(executable),
         certification_path=tmp_path / "certifications.json",
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     with pytest.raises(ProviderUnavailableError, match="compatibility probe") as caught:
         provider.translate_batch(["garden"], system_prompt="Translate")
@@ -277,7 +286,7 @@ def test_invalid_certification_record_stops_loudly(tmp_path: Path, content: byte
         resolve_profile(),
         executable=str(executable),
         certification_path=cache,
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     with pytest.raises(ProviderUnavailableError, match="fix or remove it"):
         provider.translate_batch(["garden"], system_prompt="Translate")
@@ -293,7 +302,7 @@ def test_unwritable_certification_path_is_a_provider_error(tmp_path: Path) -> No
         resolve_profile(),
         executable=str(executable),
         certification_path=blocker / "certifications.json",
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     with pytest.raises(ProviderUnavailableError, match="Unwritable"):
         provider.translate_batch(["garden"], system_prompt="Translate")
@@ -306,7 +315,7 @@ def test_translation_probe_accepts_output_that_keeps_the_source_language(tmp_pat
         resolve_profile(),
         executable=str(executable),
         certification_path=tmp_path / "certifications.json",
-        certified_models=CERTIFIED_AGY_MODELS,
+        certified_models=_SEEDS,
     )
     outputs = provider.translate_batch(["garden", "moon"], system_prompt="Translate into English")
     assert outputs == ["garden", "moon"]
@@ -319,7 +328,7 @@ def fake_agy_that_fails(tmp_path: Path, stderr_lines: list[str], status: int) ->
         "#!/usr/bin/env python3\n"
         "import sys\n"
         'if sys.argv[1:] == ["models"]:\n'
-        '    print("gemini-3.8-flash-low\\tGemini 3.8 Flash (Low)")\n'
+        '    print("gemini-4-hydrogen-low\\tGemini 4 Hydrogen (Low)")\n'
         'elif sys.argv[1:] == ["--version"]:\n'
         '    print("1.1.27")\n'
         "else:\n"
@@ -331,9 +340,7 @@ def fake_agy_that_fails(tmp_path: Path, stderr_lines: list[str], status: int) ->
 
 
 def failing_provider(tmp_path: Path, executable: str) -> AntigravityProvider:
-    return AntigravityProvider(
-        resolve_profile(), executable=executable, certified_models=CERTIFIED_AGY_MODELS
-    )
+    return AntigravityProvider(resolve_profile(), executable=executable, certified_models=_SEEDS)
 
 
 def test_quota_error_names_the_model_and_the_reset_time(tmp_path: Path) -> None:
@@ -355,7 +362,7 @@ def test_quota_error_names_the_model_and_the_reset_time(tmp_path: Path) -> None:
     message = str(caught.value)
     assert "quota" in message.lower()
     assert "134h6m30s" in message
-    assert "gemini-3.8-flash-low" in message
+    assert "gemini-4-hydrogen-low" in message
 
 
 def test_other_agy_error_is_shown_with_its_status(tmp_path: Path) -> None:

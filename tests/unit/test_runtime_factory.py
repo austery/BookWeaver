@@ -218,12 +218,18 @@ def test_antigravity_timeout_reaches_executable_boundary(
         if args[1:] == ["--version"]:
             return ProcessResult(0, "1.1.27", "")
         if args[1:] == ["models"]:
-            return ProcessResult(0, "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)", "")
+            return ProcessResult(0, "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)", "")
         return ProcessResult(
             0, '<segment id="1">花园</segment>\n<segment id="2">月亮</segment>', ""
         )
 
     monkeypatch.setattr(subscription_cli_provider, "run_owned_process", execute)
+    # Seed the pair so the test stays on the timeout and never runs the compatibility probe.
+    import ai.runtime_factory as runtime_factory
+
+    monkeypatch.setattr(
+        runtime_factory, "CERTIFIED_AGY_MODELS", frozenset({("1.1.27", "gemini-4-hydrogen-low")})
+    )
     config: dict[str, object] = (
         {} if configured is None else {"antigravity": {"timeout_seconds": configured}}
     )

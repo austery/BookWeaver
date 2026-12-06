@@ -33,7 +33,13 @@ def identity() -> CheckpointIdentity:
 
 def test_committed_segments_restore_with_their_provenance(tmp_path: Path) -> None:
     record = SegmentRecord(
-        "译文", "flash", "cli", "antigravity", "gemini-3.8-flash-low", "low", "2026-09-07T00:00:00Z"
+        "译文",
+        "flash",
+        "cli",
+        "antigravity",
+        "gemini-4-hydrogen-low",
+        "low",
+        "2026-09-07T00:00:00Z",
     )
     with CheckpointStore(tmp_path) as store:
         assert store.load(identity(), segment_ids={"chapter::0"}) == {}

@@ -49,8 +49,8 @@ def _fake_executable(path: Path, *, calls: Path, batch: str) -> str:
         "#!/usr/bin/env python3\n"
         "import sys\nfrom pathlib import Path\n"
         'if sys.argv[1:] in (["version"], ["--version"]): print("2.0")\n'
-        'elif sys.argv[1:] == ["list"]: print("gemini-3.8-flash-low,other-model")\n'
-        'elif sys.argv[1:] == ["models"]: print("gemini-3.8-flash-low")\n'
+        'elif sys.argv[1:] == ["list"]: print("gemini-4-hydrogen-low,other-model")\n'
+        'elif sys.argv[1:] == ["models"]: print("gemini-4-hydrogen-low")\n'
         "else:\n"
         f'    with Path({str(calls)!r}).open("a") as stream: stream.write("batch\\n")\n'
         f"    {batch}\n"
