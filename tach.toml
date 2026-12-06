@@ -74,6 +74,11 @@ depends_on = ["ai.glossary_injector"]
 path = "ai.epub_package"
 depends_on = []
 
+# Offline evaluation. Shared helpers are available through the utility module.
+[[modules]]
+path = "ai.bench"
+depends_on = ["ai.ports", "ai.epub_package"]
+
 [[modules]]
 path = "ai.glossary_extractor"
 depends_on = ["ai.core", "ai.epub_package"]

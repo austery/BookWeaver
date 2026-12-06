@@ -11,7 +11,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import re
 import signal
 import subprocess
 import tempfile
@@ -34,6 +33,7 @@ from ai.ports.provider import (
     ProviderUnavailableError,
     TranslationError,
 )
+from ai.shared.output_checks import has_cjk, has_format_leakage
 
 # Per-batch response deadline; configurable as antigravity.timeout_seconds.
 DEFAULT_TIMEOUT_SECONDS = 600.0
@@ -52,8 +52,6 @@ PROBE_SYSTEM_PROMPT = (
     "You are a professional translator. Translate each segment into Simplified Chinese. "
     "Keep the segment structure exactly as requested."
 )
-_CJK = re.compile(r"[一-鿿]")
-_PROBE_ARTIFACT = re.compile(r"```|file://|antigravity-cli/brain/")
 _ENTRY_KEYS = ("runtime", "version", "model_id", "protocol", "result", "probed_at")
 
 
@@ -175,9 +173,9 @@ def probe_problems(outputs: Sequence[str], *, expect_chinese: bool) -> list[str]
         stripped = text.strip()
         if not stripped:
             problems.append(f"segment {index} empty")
-        elif expect_chinese and (stripped == source or not _CJK.search(stripped)):
+        elif expect_chinese and (stripped == source or not has_cjk(stripped)):
             problems.append(f"segment {index} not translated into Chinese")
-        if _PROBE_ARTIFACT.search(text):
+        if has_format_leakage(text):
             problems.append(f"segment {index} contains a fence or artifact link")
     return problems
 

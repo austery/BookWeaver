@@ -1,0 +1,207 @@
+"""Deterministic benchmark checks with text-free metrics."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from statistics import median
+from typing import Literal
+
+from ai.epub_package import EpubPackageModel, validate_package_structure
+from ai.ports.source import Segment, TranslatedSegment
+from ai.shared.output_checks import count_cjk, has_format_leakage
+
+type GraderClass = Literal["output_contract", "content_check"]
+type Metric = int | float | None
+
+
+@dataclass(frozen=True)
+class GraderConfig:
+    """Owner-adjustable thresholds for chapter content checks."""
+
+    omission_source_chars: int = 200
+    omission_median_fraction: float = 0.70
+    min_cjk_density: float = 0.30
+    english_run_words: int = 4
+    english_word_min_letters: int = 4
+    min_fixed_term_usage: float = 1.0
+
+
+@dataclass(frozen=True)
+class GraderResult:
+    """One verdict with aggregate metrics and segment IDs for diagnosis."""
+
+    passed: bool
+    failure_class: GraderClass
+    metrics: dict[str, Metric]
+    offending_segment_ids: tuple[str, ...] = ()
+
+
+def _grade_segments(
+    failure_class: GraderClass,
+    metrics: dict[str, Metric],
+    offending_ids: Iterable[str],
+) -> GraderResult:
+    ids = tuple(dict.fromkeys(offending_ids))
+    return GraderResult(not ids, failure_class, metrics, ids)
+
+
+def grade_alignment(
+    source: Sequence[Segment], translations: Sequence[TranslatedSegment]
+) -> GraderResult:
+    """G1: require exactly one translation per source ID, in any order."""
+    expected = Counter(segment.id for segment in source)
+    actual = Counter(segment.id for segment in translations)
+    return _grade_segments(
+        "output_contract",
+        {"source_count": len(source), "translation_count": len(translations)},
+        (
+            segment_id
+            for segment_id in dict.fromkeys((*expected, *actual))
+            if expected[segment_id] != 1 or actual[segment_id] != 1
+        ),
+    )
+
+
+def grade_non_empty(translations: Sequence[TranslatedSegment]) -> GraderResult:
+    """G2: reject empty and whitespace-only translations."""
+    ids = [segment.id for segment in translations if not segment.translated.strip()]
+    return _grade_segments("output_contract", {"empty_count": len(ids)}, ids)
+
+
+def grade_omission(
+    translations: Sequence[TranslatedSegment], config: GraderConfig = GraderConfig()
+) -> GraderResult:
+    """G3: flag long source segments whose length ratio is low for this chapter."""
+    ratios = [
+        (
+            segment.id,
+            len(segment.original),
+            Fraction(len(segment.translated), len(segment.original)),
+        )
+        for segment in translations
+        if segment.original
+    ]
+    chapter_median = median(ratio for _, _, ratio in ratios) if ratios else None
+    # Keep the strict boundary exact even when the ratios do not have finite decimals.
+    fraction = Fraction(str(config.omission_median_fraction))
+    cutoff = chapter_median * fraction if chapter_median is not None else 0
+    ids = [
+        segment_id
+        for segment_id, source_chars, ratio in ratios
+        if source_chars > config.omission_source_chars and ratio < cutoff
+    ]
+    return _grade_segments(
+        "content_check",
+        {
+            "chapter_median_ratio": float(chapter_median) if chapter_median is not None else None,
+            "omission_count": len(ids),
+        },
+        ids,
+    )
+
+
+def grade_untranslated_english(
+    translations: Sequence[TranslatedSegment], config: GraderConfig = GraderConfig()
+) -> GraderResult:
+    """G4: for Chinese targets, require both low CJK density and a long English run."""
+    word = rf"[A-Za-z]{{{config.english_word_min_letters},}}"
+    english_run = re.compile(
+        rf"(?<![A-Za-z0-9_]){word}(?:\s+{word}){{{config.english_run_words - 1},}}"
+        r"(?![A-Za-z0-9_])"
+    )
+    ids: list[str] = []
+    low_density_count = 0
+    english_run_count = 0
+    min_density: float | None = None
+    for segment in translations:
+        target = segment.translated.strip()
+        if not target:
+            continue
+        ascii_letters = sum(char.isascii() and char.isalpha() for char in target)
+        density = count_cjk(target) / max(len(target) - ascii_letters, 1)
+        min_density = density if min_density is None else min(min_density, density)
+        low_density = density < config.min_cjk_density
+        has_english_run = english_run.search(target) is not None
+        low_density_count += low_density
+        english_run_count += has_english_run
+        if low_density and has_english_run:
+            ids.append(segment.id)
+    return _grade_segments(
+        "content_check",
+        {
+            "min_cjk_density": min_density,
+            "low_cjk_density_count": low_density_count,
+            "english_run_count": english_run_count,
+        },
+        ids,
+    )
+
+
+def grade_format_leakage(translations: Sequence[TranslatedSegment]) -> GraderResult:
+    """G5: reject fences and artifact references using the runtime probe's rule."""
+    ids = [segment.id for segment in translations if has_format_leakage(segment.translated)]
+    return _grade_segments("output_contract", {"format_leakage_count": len(ids)}, ids)
+
+
+def grade_term_usage(
+    translations: Sequence[TranslatedSegment],
+    terms: Iterable[dict[str, object]],
+    config: GraderConfig = GraderConfig(),
+) -> GraderResult:
+    """G6: score each source term once per segment using glossary entries.
+
+    A fixed entry requires its exact suggested translation. Preferred entries
+    also accept listed alternatives. An entry without a tier is fixed.
+    """
+    totals: Counter[str] = Counter()
+    hits: Counter[str] = Counter()
+    misses: set[str] = set()
+    for entry in terms:
+        term = str(entry.get("term") or "").strip()
+        target = str(entry.get("suggested_translation") or "").strip()
+        if not term or not target:
+            continue
+        words = r"\s+".join(re.escape(word) for word in term.split())
+        source_pattern = re.compile(rf"(?<!\w){words}(?!\w)", re.IGNORECASE)
+        preferred = entry.get("tier") == "preferred"
+        tier = "preferred" if preferred else "fixed"
+        options = [target]
+        alternatives = entry.get("alternatives")
+        if preferred and isinstance(alternatives, list):
+            options.extend(
+                item.strip() for item in alternatives if isinstance(item, str) and item.strip()
+            )
+        for segment in translations:
+            if not source_pattern.search(segment.original):
+                continue
+            totals[tier] += 1
+            if any(option in segment.translated for option in options):
+                hits[tier] += 1
+            elif not preferred:
+                misses.add(segment.id)
+
+    fixed_rate = hits["fixed"] / totals["fixed"] if totals["fixed"] else None
+    preferred_rate = hits["preferred"] / totals["preferred"] if totals["preferred"] else None
+    return GraderResult(
+        fixed_rate is None or fixed_rate >= config.min_fixed_term_usage,
+        "content_check",
+        {
+            "fixed_term_matches": totals["fixed"],
+            "fixed_term_hits": hits["fixed"],
+            "fixed_term_usage_rate": fixed_rate,
+            "preferred_term_matches": totals["preferred"],
+            "preferred_term_hits": hits["preferred"],
+            "preferred_term_usage_rate": preferred_rate,
+        },
+        tuple(dict.fromkeys(segment.id for segment in translations if segment.id in misses)),
+    )
+
+
+def grade_epub_structure(package: EpubPackageModel) -> GraderResult:
+    """G7: check package references and record only the error count."""
+    errors = validate_package_structure(package).errors
+    return GraderResult(not errors, "output_contract", {"structure_error_count": len(errors)})
