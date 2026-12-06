@@ -162,13 +162,19 @@ def test_claude_code_presets_name_the_model_and_stay_experiments() -> None:
     assert {name: (p.profile, p.model_id) for name, p in claude.items()} == {
         "claude-sonnet-5-5-low": ("flash", "claude-sonnet-5-5-low"),
         "claude-opus-5-5-low": ("pro", "claude-opus-5-5-low"),
+        "claude-sonnet-5-5-medium": ("flash", "claude-sonnet-5-5-medium"),
+        "claude-opus-5-5-medium": ("pro", "claude-opus-5-5-medium"),
     }
+    # Translation thinks at low effort; medium exists only for benchmark comparison.
     assert {(p.provider, p.effort, p.status) for p in claude.values()} == {
-        ("cli", "low", "experiment")
+        ("cli", "low", "experiment"),
+        ("cli", "medium", "experiment"),
     }
     assert {name: p.layer for name, p in claude.items()} == {
         "claude-sonnet-5-5-low": 2,  # live probe 2026-11-09
         "claude-opus-5-5-low": 1,
+        "claude-sonnet-5-5-medium": 1,
+        "claude-opus-5-5-medium": 1,
     }
     assert resolve_preset("claude-opus-5-5-low").family == "claude-opus-5-5"
     assert resolve_profile("flash").runtime == "antigravity"  # a bare tier never means Claude

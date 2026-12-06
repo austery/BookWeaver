@@ -186,6 +186,28 @@ _CLI_PRESETS: tuple[_CliPreset, ...] = (
         _CLAUDE_CODE_EVIDENCE,
         "opus-5-5",
     ),
+    # Owner decision 2026-12-06: translation thinks at low effort; medium exists only for
+    # benchmark comparison. Sonnet is the low tier, Opus the high tier.
+    _CliPreset(
+        "claude-code",
+        "flash",
+        "claude-sonnet-5-5",
+        "medium",
+        "experiment",
+        1,
+        _CLAUDE_CODE_EVIDENCE,
+        "sonnet-5-5",
+    ),
+    _CliPreset(
+        "claude-code",
+        "pro",
+        "claude-opus-5-5",
+        "medium",
+        "experiment",
+        1,
+        _CLAUDE_CODE_EVIDENCE,
+        "opus-5-5",
+    ),
 )
 
 
