@@ -15,6 +15,7 @@ from typing import Protocol
 from ai.adapters.providers.antigravity_provider import DEFAULT_TIMEOUT_SECONDS, AntigravityProvider
 from ai.adapters.providers.claude_code_provider import ClaudeCodeProvider
 from ai.adapters.providers.codex_provider import CodexProvider
+from ai.adapters.providers.subscription_cli_provider import SubscriptionCliProvider
 from ai.model_profiles import CERTIFIED_AGY_MODELS, ResolvedModel, is_metered
 from ai.ports.provider import (
     ITranslationProvider,
@@ -206,6 +207,40 @@ def _api_timeout(config: dict[str, object]) -> float:
     return float(value)
 
 
+def create_subscription_provider(
+    model: ResolvedModel,
+    *,
+    protocol: str,
+    config: dict[str, object],
+    executable: str | None = None,
+    before_model_call: Callable[[], None] | None = None,
+) -> SubscriptionCliProvider:
+    if model.runtime == "codex":
+        return CodexProvider(
+            model,
+            protocol=protocol,
+            executable=executable or "codex",
+            timeout_seconds=_cli_timeout(config, "codex"),
+            before_model_call=before_model_call,
+        )
+    if model.runtime == "claude-code":
+        return ClaudeCodeProvider(
+            model,
+            protocol=protocol,
+            executable=executable or "claude",
+            timeout_seconds=_cli_timeout(config, "claude_code"),
+            before_model_call=before_model_call,
+        )
+    return AntigravityProvider(
+        model,
+        protocol=protocol,
+        executable=executable or "agy",
+        certified_models=CERTIFIED_AGY_MODELS,
+        timeout_seconds=_cli_timeout(config, "antigravity"),
+        before_model_call=before_model_call,
+    )
+
+
 class DefaultProviderFactory:
     """One instance is owned by one invocation, including its glossary work."""
 
@@ -289,20 +324,7 @@ class DefaultProviderFactory:
                 raise PaidAuthorizationError(
                     "--allow-paid-api requires a metered --provider (gemini, openai, or anthropic)"
                 )
-            if model.runtime == "codex":
-                return CodexProvider(
-                    model, protocol=protocol, timeout_seconds=_cli_timeout(config, "codex")
-                )
-            if model.runtime == "claude-code":
-                return ClaudeCodeProvider(
-                    model, protocol=protocol, timeout_seconds=_cli_timeout(config, "claude_code")
-                )
-            return AntigravityProvider(
-                model,
-                certified_models=CERTIFIED_AGY_MODELS,
-                protocol=protocol,
-                timeout_seconds=_cli_timeout(config, "antigravity"),
-            )
+            return create_subscription_provider(model, protocol=protocol, config=config)
         if not self._authorized:
             if not allow_paid_api:
                 if not sys.stdin.isatty():

@@ -4,6 +4,8 @@ This file describes the current product, and [AGENTS.md](../../AGENTS.md) sets t
 
 ## Current product boundary
 
+- Run approved chapter comparisons with the checkout-local [benchmark CLI](benchmark.md).
+
 - Canonical command: `uv run bookweaver`, entry point `ai/cli.py`.
 - Application composition: `ai/orchestration.py`; `translate_epub` is the only translation function.
 - Supported format: EPUB-to-EPUB, alternating bilingual text (ADR-0003). The CLI and the local API reject any other input, including Markdown and PDF, with one EPUB-only error; `translate_epub` itself does not check the file name. Table cells and conservatively recognized dedicated bibliography documents remain source-only.

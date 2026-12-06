@@ -1,0 +1,28 @@
+{
+  "axis": "design",
+  "suite_id": "chapter-standard-v1",
+  "suite": "standard",
+  "profile": "production",
+  "repeat": 3,
+  "order": "alternate",
+  "glossary_sha256": "61cc5d81b2df54bacb5690ef6be7fee665b2bd041e7e79aeb6706b612546ff83",
+  "reference": {
+    "model": {
+      "id": "gemini-4-hydrogen",
+      "effort": "low"
+    },
+    "prompt": {
+      "prompt_sha256": "998f48b873c121fde56412997c7c4da5713a9a8a73bf9e2bfb27254b0885bce5"
+    },
+    "runtime": {
+      "id": "antigravity",
+      "version": "1.5.25"
+    },
+    "design": {
+      "segmenter_version": "epub-leaf-block-v4-source-only-bibliography"
+    }
+  },
+  "candidate": {
+    "segmenter_version": "epub-leaf-block-v5"
+  }
+}

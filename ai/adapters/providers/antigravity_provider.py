@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from collections.abc import Callable
 
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import (
@@ -171,6 +172,7 @@ class AntigravityProvider(SubscriptionCliProvider):
         outer_grace_seconds: float = 30,
         protocol: str = "segment_tags",
         certification_path: Path | None = None,
+        before_model_call: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(
             _AntigravitySpec(certified_models),
@@ -181,4 +183,5 @@ class AntigravityProvider(SubscriptionCliProvider):
             outer_grace_seconds=outer_grace_seconds,
             protocol=protocol,
             certification_path=certification_path,
+            before_model_call=before_model_call,
         )

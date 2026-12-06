@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from collections.abc import Callable
 
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import (
@@ -193,6 +194,7 @@ class CodexProvider(SubscriptionCliProvider):
         outer_grace_seconds: float = 30,
         protocol: str = "segment_tags",
         certification_path: Path | None = None,
+        before_model_call: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(
             _CodexSpec(codex_home if codex_home is not None else default_codex_home()),
@@ -203,4 +205,5 @@ class CodexProvider(SubscriptionCliProvider):
             outer_grace_seconds=outer_grace_seconds,
             protocol=protocol,
             certification_path=certification_path,
+            before_model_call=before_model_call,
         )

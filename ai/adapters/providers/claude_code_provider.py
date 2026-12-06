@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from collections.abc import Callable
 
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import (
@@ -172,6 +173,7 @@ class ClaudeCodeProvider(SubscriptionCliProvider):
         outer_grace_seconds: float = 30,
         protocol: str = "segment_tags",
         certification_path: Path | None = None,
+        before_model_call: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(
             _ClaudeCodeSpec(),
@@ -182,4 +184,5 @@ class ClaudeCodeProvider(SubscriptionCliProvider):
             outer_grace_seconds=outer_grace_seconds,
             protocol=protocol,
             certification_path=certification_path,
+            before_model_call=before_model_call,
         )
