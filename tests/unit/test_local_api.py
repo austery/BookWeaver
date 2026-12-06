@@ -1234,7 +1234,7 @@ def test_upload_passes_the_chosen_extraction_model(runs: tuple[TestClient, Path]
 
 def test_upload_refuses_an_unknown_extraction_model(runs: tuple[TestClient, Path]) -> None:
     client, tmp_path = runs
-    response = upload(client, epub_bytes(tmp_path), extraction_model="gemini-4-argon")
+    response = upload(client, epub_bytes(tmp_path), extraction_model="gemini-4-neon")
     assert response.status_code == 422
     assert_nothing_started(client, tmp_path)
     assert library_files(tmp_path) == []

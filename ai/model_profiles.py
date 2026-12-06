@@ -85,50 +85,46 @@ _CLAUDE_CODE_EVIDENCE = (
 # Named presets, not the Cartesian product: anything absent here is rejected before a run.
 # The family is the runtime's model family; effort is passed once through ``--effort``.
 _CLI_PRESETS: tuple[_CliPreset, ...] = (
+    # Owner decision 2026-12-06: Gemini 3.8 Flash and Gemini 4 Argon left Antigravity consumer
+    # plans on 2026-11-30 (agy 1.5.25 roster). Gemini 4 Hydrogen is the new flash tier, low is the
+    # default and medium is the benchmark candidate. The 2026-11-09 Gemini 3.8 Flash comparison is
+    # the retired baseline. Gemini 4 Neon replaces the old pro model. Two efforts per model: low
+    # and medium.
     _CliPreset(
         "antigravity",
         "flash",
-        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
         "low",
         "default",
-        2,
-        "agy 1.5.3 probe 2026-11-07; one validated book on agy 1.1.27",
+        1,
+        "agy 1.5.25 roster 2026-12-06; probed automatically on first use",
     ),
     _CliPreset(
         "antigravity",
         "flash",
-        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
         "medium",
         "experiment",
         1,
-        "effort comparison only; probed automatically on first use",
-    ),
-    _CliPreset(
-        "antigravity",
-        "flash",
-        "gemini-3.8-flash",
-        "high",
-        "experiment",
-        1,
-        "effort comparison only; probed automatically on first use",
+        "benchmark candidate; agy 1.5.25 roster 2026-12-06; probed automatically on first use",
     ),
     _CliPreset(
         "antigravity",
         "pro",
-        "gemini-4-argon",
+        "gemini-4-neon",
         "low",
         "experiment",
-        2,
-        "agy 1.5.3 probe 2026-11-07 (segment_tags and delimiter)",
+        1,
+        "agy 1.5.25 roster 2026-12-06; probed automatically on first use",
     ),
     _CliPreset(
         "antigravity",
         "pro",
-        "gemini-4-argon",
-        "high",
+        "gemini-4-neon",
+        "medium",
         "experiment",
         1,
-        "agy 1.5.3 roster 2026-11-07; probed automatically on first use",
+        "agy 1.5.25 roster 2026-12-06; probed automatically on first use",
     ),
     # Owner decision 2026-11-09: several models stay selectable until test rounds pick one, all at
     # low effort. Astra costs the most, so no bare tier ever resolves to it.
@@ -227,13 +223,7 @@ def _validate_presets(presets: tuple[_CliPreset, ...]) -> None:
 
 # Seed certifications per (agy version, concrete model): pairs with recorded probe evidence.
 # Any other pair is probed automatically before its first book batch (SPEC-025 §3.3).
-CERTIFIED_AGY_MODELS = frozenset(
-    {
-        ("1.1.27", "gemini-3.8-flash-low"),
-        ("1.5.3", "gemini-3.8-flash-low"),
-        ("1.5.3", "gemini-4-argon-low"),
-    }
-)
+CERTIFIED_AGY_MODELS: frozenset[tuple[str, str]] = frozenset()
 
 
 def _validate_seeds(presets: tuple[_CliPreset, ...], seeds: frozenset[tuple[str, str]]) -> None:

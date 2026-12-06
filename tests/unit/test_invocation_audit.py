@@ -169,22 +169,22 @@ def test_audit_never_borrows_identity_from_another_request(
             source,
             tmp_path / "out.epub",
             EpubTranslationOptions(
-                config={}, model=ModelSpec(effort="high"), glossary=GlossarySpec(extract=True)
+                config={}, model=ModelSpec(effort="medium"), glossary=GlossarySpec(extract=True)
             ),
             input_format="epub",
         )
     notice = capsys.readouterr().out
-    assert "Term extraction uses gemini-4-argon-low" in notice
-    assert "gemini-3.8-flash-high" in notice
+    assert "Term extraction uses gemini-4-neon-low" in notice
+    assert "gemini-4-hydrogen-medium" in notice
     audit = factory.audits[-1]
     assert audit["profile"] == ("flash" if construction_failure else "pro")
     assert audit["runtime_version"] == (None if construction_failure else "offline-runtime-1")
-    assert audit["requested_effort"] == ("high" if construction_failure else None)
-    assert audit["effective_effort"] == ("high" if construction_failure else "low")
+    assert audit["requested_effort"] == ("medium" if construction_failure else None)
+    assert audit["effective_effort"] == ("medium" if construction_failure else "low")
     assert (
         audit["preset_status"] == "experiment"
-    )  # flash/high and pro/low are both experiment presets
-    assert audit["extraction_model"] == "gemini-4-argon-low"
+    )  # flash/medium and pro/low are both experiment presets
+    assert audit["extraction_model"] == "gemini-4-neon-low"
     assert audit["extraction_preset_status"] == "experiment"
 
 
@@ -201,8 +201,8 @@ def test_extraction_model_choice_overrides_the_configuration(
     TranslationOrchestrator(provider_factory=factory).translate(
         source, tmp_path / "out.epub", options, input_format="epub"
     )
-    assert factory.audits[-1]["extraction_model"] == "gemini-3.8-flash-low"
-    assert "Term extraction uses gemini-3.8-flash-low" in capsys.readouterr().out
+    assert factory.audits[-1]["extraction_model"] == "gemini-4-hydrogen-low"
+    assert "Term extraction uses gemini-4-hydrogen-low" in capsys.readouterr().out
 
 
 def test_run_reports_saved_terms_it_reuses(
@@ -216,7 +216,7 @@ def test_run_reports_saved_terms_it_reuses(
     app.translate(source, tmp_path / "out.epub", options, input_format="epub")
     capsys.readouterr()
     app.translate(source, tmp_path / "out.epub", options, input_format="epub")
-    assert "Reusing saved terms extracted with gemini-4-argon-low" in capsys.readouterr().out
+    assert "Reusing saved terms extracted with gemini-4-neon-low" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -288,7 +288,7 @@ def test_a_codex_model_change_stops_before_extraction_spends_quota(tmp_path: Pat
     app.translate(source, output, EpubTranslationOptions(config={}), input_format="epub")
     calls = len(factory.requests)
 
-    with pytest.raises(CheckpointMismatchError, match="gemini-3.8-flash-low"):
+    with pytest.raises(CheckpointMismatchError, match="gemini-4-hydrogen-low"):
         app.translate(
             source,
             output,
