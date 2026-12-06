@@ -54,3 +54,9 @@ generate_test_epub.py
 !bench/plans/prompt.json
 !bench/plans/runtime.json
 !bench/plans/design.json
+!bench/suites/*.json
+!bench/books.local.example.json
+!bench/results/*.json
+/bench/books.local.json
+/bench/glossary.local.json
+/bench/prompt.local.txt

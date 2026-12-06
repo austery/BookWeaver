@@ -74,10 +74,10 @@ depends_on = ["ai.glossary_injector"]
 path = "ai.epub_package"
 depends_on = []
 
-# Offline evaluation. Shared helpers are available through the utility module.
+# Checkout-local benchmarking. Only the CLI invokes it.
 [[modules]]
 path = "ai.bench"
-depends_on = ["ai.ports", "ai.epub_package"]
+depends_on = ["ai.ports", "ai.epub_package", "ai.adapters", "ai.core", "ai.identity", "ai.model_profiles", "ai.prompt_preparation", "ai.runtime_config", "ai.runtime_factory"]
 
 [[modules]]
 path = "ai.glossary_extractor"
@@ -100,7 +100,7 @@ depends_on = ["ai.core"]
 
 [[modules]]
 path = "ai.cli"
-depends_on = ["ai.orchestration", "ai.local_api"]
+depends_on = ["ai.orchestration", "ai.local_api", "ai.bench"]
 
 [[modules]]
 path = "ai.local_api"

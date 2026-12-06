@@ -69,6 +69,11 @@
       "type": "number",
       "minimum": 0,
       "default": 0
+    },
+    "api_call_ceiling_usd": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Owner-verified upper bound for one metered request, including its input and maximum output."
     }
   },
   "required": [

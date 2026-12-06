@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 import json
 from dataclasses import asdict
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from ai import orchestration
@@ -217,6 +219,68 @@ def presets_main(tokens: list[str]) -> None:
         print(_format_presets(presets, disabled))
 
 
+def bench_main(tokens: list[str]) -> None:
+    """Plan or run a checkout-local chapter benchmark."""
+
+    def usd_amount(value: str) -> Decimal:
+        try:
+            return Decimal(value)
+        except InvalidOperation as exc:
+            raise argparse.ArgumentTypeError("Expected a decimal USD amount") from exc
+
+    parser = argparse.ArgumentParser(prog="bookweaver bench")
+    commands = parser.add_subparsers(dest="command", required=True)
+    plan = commands.add_parser("plan", help="Write a plan and estimate model calls")
+    plan.add_argument("--trigger", choices=("model", "prompt", "runtime", "design"), required=True)
+    plan.add_argument("--suite", choices=("smoke", "standard"), required=True)
+    plan.add_argument("--candidate", required=True, metavar="PRESET")
+    plan.add_argument("--repeat", type=int, default=3)
+    plan.add_argument("--max-usd", type=usd_amount, help="Total USD budget for a metered plan")
+    plan.add_argument(
+        "--api-call-ceiling-usd", type=usd_amount, help="Verified maximum cost of each metered call"
+    )
+    run = commands.add_parser("run", help="Run a plan after approving its SHA-256 hash")
+    run.add_argument("--plan", required=True, type=Path)
+    run.add_argument("--approve", required=True, metavar="HASH")
+    run.add_argument("--allow-paid-api", action="store_true")
+    args = parser.parse_args(tokens)
+    try:
+        from ai.bench.inputs import checkout_root
+        from ai.bench.runner import create_plan, run_plan
+    except ModuleNotFoundError as exc:
+        if exc.name != "jsonschema":
+            raise
+        parser.error("Benchmark commands need jsonschema. Run them via uv run in the repo.")
+    try:
+        root = checkout_root()
+        if args.command == "plan":
+            if args.repeat < 1:
+                parser.error("--repeat must be positive")
+            path, approval, calls = create_plan(
+                root,
+                axis=args.trigger,
+                suite=args.suite,
+                candidate=args.candidate,
+                repeat=args.repeat,
+                max_usd=args.max_usd,
+                api_call_ceiling_usd=args.api_call_ceiling_usd,
+            )
+            print(f"Plan: {path}\nSHA-256: {approval}\nEstimated model calls: {calls}")
+            return
+        paths, budget = run_plan(
+            root, root / args.plan, approve=args.approve, allow_paid_api=args.allow_paid_api
+        )
+    except (ValueError, OSError, subprocess.SubprocessError, orchestration.TranslationError) as exc:
+        parser.exit(2, f"bookweaver bench: {exc}\n")
+    for path in paths:
+        print(f"Metrics: {path}")
+    print(f"Subscription model calls: {budget.calls_used}")
+    if budget.usd_reserved:
+        print(f"Reserved API budget in USD: {budget.usd_reserved}")
+    if budget.budget_exhausted:
+        parser.exit(1, "bookweaver bench: budget_exhausted\n")
+
+
 def terms_main(tokens: list[str]) -> None:
     """`bookweaver terms`: run a named Term Panel and write only a tiered glossary."""
     parser = argparse.ArgumentParser(
@@ -304,6 +368,9 @@ def main(argv: list[str] | None = None) -> None:
     tokens = argv if argv is not None else sys.argv[1:]
     if tokens[:1] == ["presets"]:
         presets_main(tokens[1:])
+        return
+    if tokens[:1] == ["bench"]:
+        bench_main(tokens[1:])
         return
     if tokens[:1] == ["serve"]:
         serve_main(tokens[1:])

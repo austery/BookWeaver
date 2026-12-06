@@ -22,8 +22,8 @@ _DEFAULT_MAX_CALLS = {"smoke": 30, "standard": 120}
 
 
 @cache
-def _validator() -> Draft202012Validator:
-    schema = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+def _validator(path: Path) -> Draft202012Validator:
+    schema = json.loads(path.read_text(encoding="utf-8"))
     return Draft202012Validator(schema)
 
 
@@ -40,17 +40,15 @@ def _reject_constant(value: str) -> Never:
     raise ValueError(f"Invalid JSON number: {value}")
 
 
-def _canonical_json(data: dict[str, object], max_usd: Decimal) -> bytes:
-    # USD is the only fractional field. Emit it as a JSON number without a float round trip.
-    precision = len(max_usd.as_tuple().digits)
-    amount = max_usd.normalize(Context(prec=precision, Emax=MAX_EMAX, Emin=MIN_EMIN))
+def _canonical_json(data: dict[str, object]) -> bytes:
+    # Emit USD amounts as JSON numbers without a float round trip.
     fields = []
     for key, value in sorted(data.items()):
-        encoded = (
-            str(amount)
-            if key == "max_usd"
-            else json.dumps(value, sort_keys=True, separators=(",", ":"))
-        )
+        if isinstance(value, Decimal):
+            precision = len(value.as_tuple().digits)
+            encoded = str(value.normalize(Context(prec=precision, Emax=MAX_EMAX, Emin=MIN_EMIN)))
+        else:
+            encoded = json.dumps(value, sort_keys=True, separators=(",", ":"))
         fields.append(f"{json.dumps(key)}:{encoded}")
     return ("{" + ",".join(fields) + "}").encode("utf-8")
 
@@ -73,7 +71,9 @@ class BenchPlan:
         return hashlib.sha256(self.canonical_json).hexdigest()
 
 
-def load_plan(path: Path, *, allow_paid_api: bool = False) -> BenchPlan:
+def load_plan(
+    path: Path, *, allow_paid_api: bool = False, schema_path: Path = _SCHEMA_PATH
+) -> BenchPlan:
     """Load a single-axis comparison. Paid consent comes from the caller."""
     data = json.loads(
         path.read_text(encoding="utf-8"),
@@ -81,21 +81,30 @@ def load_plan(path: Path, *, allow_paid_api: bool = False) -> BenchPlan:
         parse_float=Decimal,
         parse_constant=_reject_constant,
     )
+    return validate_plan(data, allow_paid_api=allow_paid_api, schema_path=schema_path)
+
+
+def validate_plan(
+    data: object, *, allow_paid_api: bool = False, schema_path: Path = _SCHEMA_PATH
+) -> BenchPlan:
+    """Validate and canonicalize a decoded or newly composed plan."""
     try:
-        _validator().validate(data)
+        _validator(schema_path).validate(data)
     except ValidationError as exc:
         raise ValueError(f"Invalid benchmark plan at {exc.json_path} ({exc.validator})") from exc
 
+    data = dict(data)
     axis = data["axis"]
     if data["reference"][axis] == data["candidate"]:
         raise ValueError(f"Candidate must change the {axis} axis")
 
     data.setdefault("max_calls", _DEFAULT_MAX_CALLS[data["suite"]])
     max_usd = Decimal(data.setdefault("max_usd", 0))
-    if max_usd.is_zero():
-        max_usd = Decimal(0)
+    data["max_usd"] = max_usd = Decimal(0) if max_usd.is_zero() else max_usd
+    if "api_call_ceiling_usd" in data:
+        data["api_call_ceiling_usd"] = Decimal(data["api_call_ceiling_usd"])
     return BenchPlan(
-        _canonical_json(data, max_usd), data["max_calls"], max_usd, allow_paid_api=allow_paid_api
+        _canonical_json(data), data["max_calls"], max_usd, allow_paid_api=allow_paid_api
     )
 
 

@@ -14,7 +14,7 @@ import os
 import signal
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -288,6 +288,7 @@ class SubscriptionCliProvider(ITranslationProvider):
         outer_grace_seconds: float = 30,
         protocol: str = "segment_tags",
         certification_path: Path | None = None,
+        before_model_call: Callable[[], None] | None = None,
     ) -> None:
         if model.provider != "cli" or model.effort is None or model.family is None:
             raise ValueError(f"{spec.label} requires a resolved CLI model family and effort")
@@ -299,6 +300,8 @@ class SubscriptionCliProvider(ITranslationProvider):
         # Set by check_ready; runtime_version waits for the probe as well.
         self._checked_version: str | None = None
         self._spec = spec
+        self._before_model_call = before_model_call
+        self._installed_version: str | None = None
         self._executable = executable
         self._temp_root = temp_root
         self._timeout = timeout_seconds
@@ -343,12 +346,22 @@ class SubscriptionCliProvider(ITranslationProvider):
         """Login, version and roster: everything discovery checks except the model probe."""
         self._ready_version()
 
+    def inspect_version(self) -> str:
+        """Read the installed version without login, roster or model requests."""
+        if self._installed_version is None:
+            self._installed_version = self._run(
+                CliCall(list(self._spec.version_args)), cwd=None, timeout=30
+            )
+        return self._installed_version
+
     def _ready_version(self) -> str:
         if self._checked_version is not None:
             return self._checked_version
         if self._spec.login_args is not None:
             self._spec.check_login(self._process(self._spec.login_args, cwd=None, timeout=30))
-        version = self._run(CliCall(list(self._spec.version_args)), cwd=None, timeout=30)
+        version = self._installed_version
+        if version is None:
+            version = self._run(CliCall(list(self._spec.version_args)), cwd=None, timeout=30)
         model_id = self.model.model_id
         if self._spec.roster_args is not None:
             roster = self._run(CliCall(list(self._spec.roster_args)), cwd=None, timeout=30)
@@ -406,8 +419,11 @@ class SubscriptionCliProvider(ITranslationProvider):
             with prompt_path.open("x", encoding="utf-8") as stream:
                 os.chmod(prompt_path, 0o600)
                 stream.write(prompt)
+            call = self._spec.invocation(self.model, prompt_path, self._timeout)
+            if self._before_model_call is not None:
+                self._before_model_call()
             output = self._run(
-                self._spec.invocation(self.model, prompt_path, self._timeout),
+                call,
                 cwd=workspace,
                 timeout=self._timeout + self._grace,
             )

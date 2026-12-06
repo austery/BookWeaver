@@ -28,8 +28,9 @@ class EpubSourceAdapter(IBookSource):
 
     """
 
-    def __init__(self, epub_path: str | Path) -> None:
+    def __init__(self, epub_path: str | Path, *, chapter_index: int | None = None) -> None:
         self._epub_path = Path(epub_path)
+        self._chapter_index = chapter_index
 
         # Populated by get_segments()
         self._doc_order: list[str] = []
@@ -89,6 +90,10 @@ class EpubSourceAdapter(IBookSource):
 
         model = load_epub_package(self._epub_path)
         self._doc_order = _resolve_spine_xhtml_paths(model)
+        if self._chapter_index is not None:
+            if not 0 <= self._chapter_index < len(self._doc_order):
+                raise ValueError("Chapter index is outside the EPUB content spine")
+            self._doc_order = [self._doc_order[self._chapter_index]]
 
         with zipfile.ZipFile(self._epub_path, "r") as zf:
             for doc_path in self._doc_order:
