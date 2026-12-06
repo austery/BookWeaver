@@ -31,6 +31,7 @@ dev = [
     # The api extra, so CI runs the HTTP tests with the same bounds users install.
     "bookweaver[api]",
     "httpx>=0.28.1",
+    "jsonschema>=4.23",
     # CommonMark parser for scripts/check_doc_links.py (already locked through rich).
     "markdown-it-py>=4.0.0",
     "pytest>=9.0.3",

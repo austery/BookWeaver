@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BookWeaver benchmark plan",
+  "description": "Copy a template from bench/plans. Replace example pins with the selected suite, runtime, segmenter, effective prompts, and Term Panel glossary before planning a run.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "axis": {
+      "enum": [
+        "model",
+        "prompt",
+        "runtime",
+        "design"
+      ]
+    },
+    "suite_id": {
+      "$ref": "#/$defs/id"
+    },
+    "suite": {
+      "enum": [
+        "smoke",
+        "standard"
+      ]
+    },
+    "profile": {
+      "$ref": "#/$defs/profile"
+    },
+    "repeat": {
+      "$ref": "#/$defs/repeat"
+    },
+    "order": {
+      "$ref": "#/$defs/order"
+    },
+    "glossary_sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "SHA-256 of the pinned Term Panel glossary artifact."
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "prompt": {
+          "$ref": "#/$defs/prompt"
+        },
+        "runtime": {
+          "$ref": "#/$defs/runtime"
+        },
+        "design": {
+          "$ref": "#/$defs/design"
+        }
+      },
+      "required": [
+        "model",
+        "prompt",
+        "runtime",
+        "design"
+      ]
+    },
+    "candidate": {},
+    "max_calls": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Subscription CLI calls. Default: 30 for smoke and 120 for standard."
+    },
+    "max_usd": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0
+    }
+  },
+  "required": [
+    "axis",
+    "suite_id",
+    "suite",
+    "profile",
+    "repeat",
+    "order",
+    "glossary_sha256",
+    "reference",
+    "candidate"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "axis": {
+            "const": "model"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/$defs/model"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "axis": {
+            "const": "prompt"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/$defs/prompt"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "axis": {
+            "const": "runtime"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/$defs/runtime"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "axis": {
+            "const": "design"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/$defs/design"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}(?![\\s\\S])"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "effort": {
+          "enum": [
+            null,
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "effort"
+      ]
+    },
+    "profile": {
+      "enum": [
+        "production",
+        "strict"
+      ]
+    },
+    "repeat": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "order": {
+      "enum": [
+        "forward",
+        "reverse",
+        "alternate"
+      ]
+    },
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt_sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "SHA-256 of the effective prompt with the pinned glossary injected."
+        }
+      },
+      "required": [
+        "prompt_sha256"
+      ]
+    },
+    "design": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "segmenter_version": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "segmenter_version"
+      ]
+    }
+  }
+}

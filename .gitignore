@@ -48,3 +48,9 @@ generate_test_epub.py
 *.epub
 *.json
 !config/schemas/config_schema.json
+!config/schemas/bench-baseline.schema.json
+!config/schemas/bench-plan.schema.json
+!bench/plans/model.json
+!bench/plans/prompt.json
+!bench/plans/runtime.json
+!bench/plans/design.json
