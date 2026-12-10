@@ -19,7 +19,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from contextlib import ExitStack
 from types import TracebackType
-from ai.checkpoint_store import FileSystemCheckpointStoreFactory, ICheckpointStoreFactory
+from ai.checkpoint_store import (
+    CheckpointError as CheckpointError,  # re-exported for ai.cli (tach)
+    FileSystemCheckpointStoreFactory,
+    ICheckpointStoreFactory,
+)
 from ai.identity import (
     ACTIVE_EPUB_SEGMENTER_SIGNATURE,
     compute_content_signature,
@@ -195,6 +199,9 @@ class TranslationOrchestrator:
             custom_prompt=options.spec.custom_prompt,
             immersive=True,
         )
+        if options.glossary.path or options.glossary.extract or options.glossary.term_panel:
+            # Before any extraction call is spent on terms the prompt would not carry.
+            prompt_preparation.require_glossary_placeholder()
         resilience_config = config.get("epub_resilience", {})
         resilience = resilience_config if isinstance(resilience_config, dict) else {}
         split_depth = resilience.get("max_split_depth", 10)
