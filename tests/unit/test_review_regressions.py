@@ -177,6 +177,23 @@ def test_non_epub_input_is_rejected_and_preserves_destination(
     assert not factory.calls
 
 
+def test_output_that_is_the_source_under_another_name_is_refused(tmp_path: Path) -> None:
+    """A hard link stands in for Book.epub vs book.epub on a case-insensitive volume (B6)."""
+    import os
+
+    source = tmp_path / "book.epub"
+    source.write_bytes(b"not parsed: the check runs first")
+    alias = tmp_path / "Alias.epub"
+    os.link(source, alias)
+    factory = OfflineFactory()
+    with pytest.raises(ValueError, match="overwrite the source"):
+        TranslationOrchestrator(provider_factory=factory).translate(
+            source, alias, EpubTranslationOptions(config={}), input_format="epub"
+        )
+    assert source.read_bytes() == b"not parsed: the check runs first"
+    assert not factory.calls
+
+
 def test_cross_provider_resume_preserves_provenance_and_paid_noop(tmp_path: Path) -> None:
     import json
     from dataclasses import replace

@@ -429,7 +429,10 @@ def test_subscription_presets_never_carry_the_paid_flag(
 
 @pytest.mark.parametrize("preset", METERED_PRESETS, ids=preset_name)
 def test_cli_refuses_a_metered_preset_without_the_flag_even_with_a_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: Preset
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    preset: Preset,
 ) -> None:
     """The second layer: what the API's child does if the server check were bypassed.
 
@@ -443,21 +446,24 @@ def test_cli_refuses_a_metered_preset_without_the_flag_even_with_a_key(
     monkeypatch.setenv(f"{preset.provider.upper()}_API_KEY", "test-only-not-a-secret")
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     output = tmp_path / "o.epub"
-    with pytest.raises(PaidAuthorizationError) as refused:
+    with pytest.raises(SystemExit) as refused:
         entry_module.main(
             [str(make_epub(tmp_path / "b.epub")), "--output", str(output), "--preset", preset.name]
         )
-    assert str(refused.value) == local_api.PAID_CONSENT_REQUIRED
+    assert refused.value.code == 1
+    # The CLI reports user errors as one line (audit B7), naming the gate's exception.
+    err = capsys.readouterr().err
+    assert err == f"bookweaver: PaidAuthorizationError: {local_api.PAID_CONSENT_REQUIRED}\n"
     assert not constructed and not calls
     assert not output.exists()
 
 
 def test_rejection_texts_match_the_cli_paid_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    # Consent on a subscription preset: the CLI itself raises this before any provider exists.
-    with pytest.raises(ValueError) as cli_error:
+    # Consent on a subscription preset: the CLI itself refuses before any provider exists.
+    with pytest.raises(SystemExit):
         entry_module.main(
             [
                 str(make_epub(tmp_path / "b.epub")),
@@ -468,7 +474,9 @@ def test_rejection_texts_match_the_cli_paid_gate(
                 "--allow-paid-api",
             ]
         )
-    assert str(cli_error.value) == local_api.PAID_FLAG_NEEDS_METERED
+    assert (
+        capsys.readouterr().err == f"bookweaver: ValueError: {local_api.PAID_FLAG_NEEDS_METERED}\n"
+    )
     # Metered preset without consent, non-interactive: the paid gate's own text.
     # A fake client keeps this offline even when the gate is broken and a real key is set.
     install_fake_any_llm(monkeypatch, lambda _model: "", calls=[], constructed=[])
@@ -1274,3 +1282,22 @@ def test_docs_page_names_the_progress_endpoint(client: TestClient) -> None:
     operation = client.get("/openapi.json").json()["paths"]["/runs/current"]["get"]
     assert operation["summary"] == "Progress of the latest run"
     assert "done_segments" in operation["description"]
+
+
+def test_ps_reads_full_width_command_lines_without_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Apple's ps cuts the command column at the terminal width unless -ww (audit A10)."""
+    from ai import local_api
+
+    seen: list[tuple[list[str], object]] = []
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((args, kwargs.get("stdin")))
+        return subprocess.CompletedProcess(args, 0, "x" * 600, "")
+
+    monkeypatch.setattr(local_api.subprocess, "run", run)
+    assert local_api._ps("command=", pid=None, locale="C.UTF-8") == "x" * 600
+    [(args, stdin)] = seen
+    assert args[:2] == ["ps", "-ww"]
+    assert stdin is subprocess.DEVNULL

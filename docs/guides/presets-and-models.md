@@ -4,14 +4,14 @@ How to choose the model that translates a book, set up each subscription CLI, co
 
 ## Model profiles and effort
 
-The default is Flash 3.8 Low on Antigravity. The public profiles are `flash` and `pro`. Flash supports low, medium, and high effort; Pro supports low and high. Omitted CLI effort means low.
+The default is the `agy-flash-low` preset: Gemini 4 Hydrogen at low effort on Antigravity. The public profiles are `flash` (Gemini 4 Hydrogen) and `pro` (Gemini 4 Neon); on Antigravity both support low and medium effort. Omitted CLI effort means low. `uv run bookweaver presets` lists every enabled combination; anything else stops before the run with `Unsupported model/effort combination`.
 
 ```bash
 uv run bookweaver book.epub --output translated.epub --model pro --effort low
 ```
 
 - Model versions live in `ai/model_profiles.py`. Upgrading a model means changing that registry and verifying the new version. A missing model stops the run; it never switches version silently.
-- Medium and high effort still need live acceptance evidence.
+- Medium effort still needs live acceptance evidence.
 - A pair of `agy` version and model with no recorded evidence runs a short automatic check before its first book batch. A model that `agy models` does not list stops the run before that check.
 - Add instructions with `-p`. Supply your own terms with `--glossary PATH` (see [Terms](terms.md)).
 
@@ -43,7 +43,7 @@ CODEX_HOME=~/.local/state/bookweaver/codex-home codex login
 
 ## Comparing models
 
-Vendors release new models about every six months, so comparing them is a recurring task. Today, translate the same book once per preset, each into its own output folder, and read the results side by side. Subscription CLIs change often: a new CLI version needs a fresh probe, and a vendor can drop a model from its list. A paid API preset pins one model version in `ai/model_profiles.py`, so it can fit a run that must give stable quality. A benchmark that translates a sample of a book's segments with several presets and prompts is planned in [issue 103](https://github.com/austery/BookWeaver/issues/103). The comparison method and the first evidence for Codex and Claude Code are in the [evaluation record](../plans/2026-11-09-translation-evaluation-method.md); no whole-book comparison has run yet.
+Vendors release new models about every six months, so comparing them is a recurring task. Today, translate the same book once per preset, each into its own output folder, and read the results side by side. Subscription CLIs change often: a new CLI version needs a fresh probe, and a vendor can drop a model from its list. A paid API preset pins one model version in `ai/model_profiles.py`, so it can fit a run that must give stable quality. To translate a sample of chapters with two configurations and grade them, use `bookweaver bench` ([Chapter benchmarks](benchmark.md)). The comparison method and the first evidence for Codex and Claude Code are in the [evaluation record](../plans/2026-11-09-translation-evaluation-method.md); no whole-book comparison has run yet.
 
 ## Paid API
 

@@ -316,3 +316,31 @@ def test_bench_refuses_outside_a_checkout(
         cli.main(["bench", "run", "--plan", "any.json", "--approve", "invalid"])
     assert exited.value.code == 2
     assert "from a BookWeaver checkout" in capsys.readouterr().err
+
+
+def test_used_up_quota_stops_the_run_instead_of_calling_again(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Audit B23: after a quota failure every later call fails too, so none is made."""
+    from ai.ports.provider import ProviderQuotaError
+
+    requests: list[tuple[str, str]] = []
+
+    def respond(prompt: str) -> str:
+        if len(requests) == 1:  # Compatibility probe of the first arm.
+            return "".join(f'<segment id="{index}">{_TRANSLATION}</segment>' for index in (1, 2, 3))
+        raise ProviderQuotaError("Antigravity quota is used up: synthetic")
+
+    install_fake_subscription_cli(
+        monkeypatch,
+        requests=requests,
+        certification_path=checkout.parent / "certs.json",
+        respond=respond,
+    )
+    path, approval = _plan(checkout)
+    _run(checkout, path, approval)
+    assert len(requests) == 2
+    assert "stopped early" in capsys.readouterr().err
+    (report,) = (checkout / "bench/results").glob("*.json")
+    (row,) = json.loads(report.read_text())["chapters"]
+    assert row["pass@1"] is False

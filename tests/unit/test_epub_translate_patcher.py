@@ -522,3 +522,68 @@ def test_patch_xhtml_alternating_no_br_in_simple_translation() -> None:
     assert len(br_elements) == 0
 
     assert bw.text == translation
+
+
+_EPUB2_DOCTYPE = (
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
+    '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">\n'
+)
+
+
+def test_html_named_entities_parse_and_round_trip() -> None:
+    """EPUB 2 publisher files rely on the XHTML DTD for &nbsp; and friends (audit A4)."""
+    from ai.epub_package import extract_translatable_segments, patch_xhtml_alternating
+
+    source = (
+        _EPUB2_DOCTYPE + "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+        "<p>One&nbsp;two&mdash;three &amp; four &hellip;</p></body></html>"
+    )
+    [segment] = extract_translatable_segments(source)
+    assert segment.text == "One two\u2014three & four \u2026"  # NBSP folds to a space
+    patched = patch_xhtml_alternating(source, translations=["一二三"])
+    assert "—" in patched and "一二三" in patched
+
+
+def test_unknown_entity_still_fails_parsing() -> None:
+    import xml.etree.ElementTree as ET
+
+    from ai.epub_package import extract_translatable_segments
+
+    source = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>A &bogus; B</p></body></html>"
+    with pytest.raises(ET.ParseError):
+        extract_translatable_segments(source)
+
+
+@pytest.mark.parametrize(
+    "name", ["stockholm.xhtml", "protocol.xhtml", "autocracy.xhtml", "discontents.xhtml"]
+)
+def test_toc_hint_does_not_match_inside_words(name: str) -> None:
+    """Chapters whose names merely contain 'toc' or 'contents' are prose (audit B4)."""
+    from ai.epub_package import extract_translatable_segments
+
+    source = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Hello.</p></body></html>"
+    assert len(extract_translatable_segments(source, document_path=f"OEBPS/Text/{name}")) == 1
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["toc.xhtml", "toc01.xhtml", "nav-toc.html", "book_contents.html", "TableOfContents.xhtml"],
+)
+def test_toc_hint_matches_whole_words(name: str) -> None:
+    from ai.epub_package import extract_translatable_segments
+
+    source = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Hello.</p></body></html>"
+    assert extract_translatable_segments(source, document_path=f"OEBPS/{name}") == []
+
+
+def test_control_characters_in_translation_are_dropped() -> None:
+    """A stray control character must not produce an unparseable chapter (audit A5)."""
+    import xml.etree.ElementTree as ET
+
+    from ai.epub_package import patch_xhtml_alternating
+
+    source = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Hello.</p></body></html>"
+    patched = patch_xhtml_alternating(source, translations=["你\x0b好\x00。\n下一行"])
+    ET.fromstring(patched)
+    assert "你好。" in patched and "下一行" in patched

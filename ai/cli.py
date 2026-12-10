@@ -32,7 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="flash",
         help="Logical model profile (default: flash)",
     )
-    p.add_argument("--effort", choices=["low", "medium", "high"], default=None)
+    p.add_argument(
+        "--effort",
+        choices=["low", "medium"],
+        default=None,
+        help="Reasoning effort (default: low); `bookweaver presets` lists supported pairs",
+    )
     p.add_argument(
         "--preset",
         choices=[preset.name for preset in orchestration.enabled_presets()],
@@ -425,6 +430,15 @@ def main(argv: list[str] | None = None) -> None:
     except orchestration.PanelError as exc:
         # Panel configuration and conflicts are the user's to fix, as on `bookweaver terms`.
         parser.exit(2, f"bookweaver: {exc}\n")
+    except (
+        ValueError,
+        OSError,
+        orchestration.TranslationError,
+        orchestration.CheckpointError,
+    ) as exc:
+        # A missing file, used-up quota or checkpoint mismatch is a message, not a
+        # traceback; the local API's log tail shows this line. Progress is checkpointed.
+        parser.exit(1, f"bookweaver: {type(exc).__name__}: {exc}\n")
 
 
 if __name__ == "__main__":

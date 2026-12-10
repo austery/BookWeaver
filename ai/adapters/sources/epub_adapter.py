@@ -6,9 +6,12 @@ patching) internally.  The engine sees only flat ``Segment`` objects.
 
 from __future__ import annotations
 
+import codecs
 import posixpath
+import re
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 from ai.ports.source import IBookSource, Segment, TranslatedSegment
 from ai.epub_package import (
@@ -96,8 +99,13 @@ class EpubSourceAdapter(IBookSource):
             self._doc_order = [self._doc_order[self._chapter_index]]
 
         with zipfile.ZipFile(self._epub_path, "r") as zf:
+            names = set(zf.namelist())
+            resolved_order: list[str] = []
             for doc_path in self._doc_order:
-                self._doc_xhtml[doc_path] = zf.read(doc_path).decode("utf-8")
+                member = _zip_member(doc_path, names)
+                self._doc_xhtml[member] = _decode_xhtml(zf.read(member), member)
+                resolved_order.append(member)
+            self._doc_order = resolved_order
 
         self._loaded = True
 
@@ -122,3 +130,35 @@ def _resolve_spine_xhtml_paths(model: EpubPackageModel) -> list[str]:
         resolved = posixpath.normpath(posixpath.join(opf_dir, item.href))
         paths.append(resolved)
     return paths
+
+
+_XML_ENCODING = re.compile(rb"""^<\?xml[^>]*\bencoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
+
+
+def _zip_member(doc_path: str, names: set[str]) -> str:
+    """The archive member for a spine href; manifest hrefs are URLs, so may be %-encoded."""
+    if doc_path in names:
+        return doc_path
+    decoded = unquote(doc_path)
+    if decoded in names:
+        return decoded
+    raise ValueError(f"EPUB spine document is missing from the archive: {doc_path}")
+
+
+def _decode_xhtml(data: bytes, member: str) -> str:
+    """Decode with the BOM or the XML declaration's encoding; UTF-8 when neither is given."""
+    for bom, name in (
+        (codecs.BOM_UTF8, "utf-8-sig"),
+        (codecs.BOM_UTF16_LE, "utf-16"),
+        (codecs.BOM_UTF16_BE, "utf-16"),
+    ):
+        if data.startswith(bom):
+            encoding = name
+            break
+    else:
+        match = _XML_ENCODING.match(data)
+        encoding = match.group(1).decode("ascii") if match else "utf-8"
+    try:
+        return data.decode(encoding)
+    except (LookupError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Cannot decode EPUB document {member} as {encoding}: {exc}") from exc
