@@ -1274,3 +1274,22 @@ def test_docs_page_names_the_progress_endpoint(client: TestClient) -> None:
     operation = client.get("/openapi.json").json()["paths"]["/runs/current"]["get"]
     assert operation["summary"] == "Progress of the latest run"
     assert "done_segments" in operation["description"]
+
+
+def test_ps_reads_full_width_command_lines_without_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Apple's ps cuts the command column at the terminal width unless -ww (audit A10)."""
+    from ai import local_api
+
+    seen: list[tuple[list[str], object]] = []
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((args, kwargs.get("stdin")))
+        return subprocess.CompletedProcess(args, 0, "x" * 600, "")
+
+    monkeypatch.setattr(local_api.subprocess, "run", run)
+    assert local_api._ps("command=", pid=None, locale="C.UTF-8") == "x" * 600
+    [(args, stdin)] = seen
+    assert args[:2] == ["ps", "-ww"]
+    assert stdin is subprocess.DEVNULL

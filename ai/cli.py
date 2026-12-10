@@ -32,7 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="flash",
         help="Logical model profile (default: flash)",
     )
-    p.add_argument("--effort", choices=["low", "medium", "high"], default=None)
+    p.add_argument(
+        "--effort",
+        choices=["low", "medium"],
+        default=None,
+        help="Reasoning effort (default: low); `bookweaver presets` lists supported pairs",
+    )
     p.add_argument(
         "--preset",
         choices=[preset.name for preset in orchestration.enabled_presets()],

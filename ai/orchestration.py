@@ -169,7 +169,10 @@ class TranslationOrchestrator:
             raise FileNotFoundError(f"Input path does not exist: {input_path}")
         if input_format != "epub" or not input_file.is_file():
             raise ValueError(EPUB_ONLY_MESSAGE)
-        if input_file == output_file:
+        if input_file == output_file or (
+            output_file.exists() and os.path.samefile(input_file, output_file)
+        ):
+            # samefile also catches Book.epub vs book.epub on a case-insensitive volume.
             raise ValueError("Output must not overwrite the source publication")
         model = (
             resolve_preset(options.model.preset)
