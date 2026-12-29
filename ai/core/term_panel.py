@@ -12,17 +12,19 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from ai.core.glossary import is_usable_term, term_identity, term_pattern
+from ai.core.model_json import parse_json_reply
+
 Enforce = Literal["fixed", "preferred"]
 _PRIORITY_RANK = {"critical": 0, "high": 1, "medium": 2}
-_LEADING_ARTICLE = re.compile(r"^(?:the|a|an)\s+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _SENTENCE_LIMIT = 400
 _SENTENCES_PER_TERM = 3
 # Below this many candidates only the judge's vendor nominated, its self-preference is unmeasured.
 _MIN_BIAS_SAMPLE = 10
 MAX_ALTERNATIVES = 2
-SENTENCE_SELECTION_VERSION = 1
-RULE_VERSION = 1
+SENTENCE_SELECTION_VERSION = 2
+RULE_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -85,14 +87,6 @@ class PanelResult:
     merged: dict[int, int] = field(default_factory=dict)
 
 
-def term_key(term: str) -> str:
-    """Lower case, hyphens as spaces, punctuation removed, a leading article removed."""
-    lowered = term.lower().replace("-", " ")
-    cleaned = re.sub(r"[^a-z0-9 ]", "", lowered)
-    collapsed = " ".join(cleaned.split())
-    return _LEADING_ARTICLE.sub("", collapsed)
-
-
 def merge_nominations(nominations: Sequence[Nomination]) -> list[Candidate]:
     """The union of all nominations, never an intersection (SPEC-028 §3.3).
 
@@ -103,11 +97,11 @@ def merge_nominations(nominations: Sequence[Nomination]) -> list[Candidate]:
     proposals: dict[str, list[Proposal]] = {}
     for nomination in nominations:
         for entry in nomination.terms:
-            term = str(entry.get("term", "")).strip()
-            translation = str(entry.get("suggested_translation", "")).strip()
-            key = term_key(term)
-            if not key or not translation:
+            if not is_usable_term(entry):
                 continue
+            term = str(entry["term"]).strip()
+            translation = str(entry["suggested_translation"]).strip()
+            key = term_identity(term)
             if key not in proposals:
                 order.append(key)
                 terms[key] = term
@@ -144,10 +138,7 @@ def select_sentences(term: str, documents: Sequence[str]) -> tuple[str, ...]:
     words = [word for word in re.split(r"[\s/-]+", re.sub(r"\(.*?\)", "", term)) if word]
     if not words:
         return ()
-    phrase = re.compile(
-        r"(?<!\w)" + r"[\s-]+".join(re.escape(word) for word in words) + r"(?:s|es)?(?!\w)",
-        re.IGNORECASE,
-    )
+    phrase = term_pattern(term)
     stems = [word.lower()[: max(4, len(word) - 3)] for word in words if len(word) >= 4]
     split = [[s for s in _SENTENCE_END.split(" ".join(text.split())) if s] for text in documents]
 
@@ -286,11 +277,8 @@ def parse_judge_reply(raw: str, ids: Sequence[int]) -> dict[int, JudgeVote]:
 
     Ids absent from the reply are abstentions; ids not asked for are ignored.
     """
-    text = raw.strip()
-    text = re.sub(r"^```(?:json)?\s*", "", text)
-    text = re.sub(r"\s*```$", "", text)
     try:
-        data = json.loads(text)
+        data = parse_json_reply(raw)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Judge reply is not JSON: {exc}") from exc
     if not isinstance(data, list):
@@ -452,7 +440,7 @@ def aggregate(
             item.get("tier", "fixed") != "fixed",
             -vendor_counts[str(item["term"])],
             _PRIORITY_RANK.get(str(item["priority"]), 2),
-            term_key(str(item["term"])),
+            term_identity(str(item["term"])),
         ),
     )
     capped = ordered[:max_terms]

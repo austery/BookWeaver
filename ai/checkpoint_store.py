@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import fcntl
 import json
-import os
-import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import BinaryIO, Protocol, Self
+
+from ai.shared.atomic_write import atomic_write
 
 
 class CheckpointError(RuntimeError):
@@ -122,6 +122,19 @@ def _optional_text(data: dict[str, object], key: str) -> str | None:
     if key not in data:
         raise CheckpointError(f"Missing checkpoint field: {key}")
     return None if data[key] is None else _text(data, key)
+
+
+def _check_record(record: SegmentRecord) -> None:
+    """Applied on load and on save: a record that load would refuse must never be stored,
+    because one of them makes the whole checkpoint unreadable, even with force."""
+    if not record.translated.strip():
+        raise CheckpointError("Invalid empty checkpoint translation")
+    if (
+        record.profile not in ("flash", "pro")
+        or record.provider not in _KNOWN_PROVIDERS
+        or record.backend not in _KNOWN_BACKENDS
+    ):
+        raise CheckpointError("Invalid checkpoint provenance")
 
 
 def _read(path: Path) -> dict[str, object]:
@@ -248,14 +261,7 @@ class CheckpointStore:
                 else None,
             )
             record = records[segment_id]
-            if not record.translated.strip():
-                raise CheckpointError("Invalid empty checkpoint translation")
-            if (
-                record.profile not in ("flash", "pro")
-                or record.provider not in _KNOWN_PROVIDERS
-                or record.backend not in _KNOWN_BACKENDS
-            ):
-                raise CheckpointError("Invalid checkpoint provenance")
+            _check_record(record)
         if type(data.get("translated_segment_count")) is not int or data.get(
             "translated_segment_count"
         ) != len(records):
@@ -345,6 +351,8 @@ class CheckpointStore:
         usage: tuple[str, dict[str, int | None]] | None = None,
     ) -> None:
         self._require_lock()
+        for record in segments.values():
+            _check_record(record)
         started = time.monotonic()
         usage_by_run = dict(self._usage_by_run)
         if usage is not None:
@@ -359,28 +367,12 @@ class CheckpointStore:
             "paid_usage_by_run": usage_by_run,
         }
         content = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-        temporary: Path | None = None
         try:
-            with tempfile.NamedTemporaryFile(
-                dir=self.directory, prefix=".checkpoint-", delete=False
-            ) as stream:
-                temporary = Path(stream.name)
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.directory / "checkpoint.json")
-            descriptor = os.open(self.directory, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            atomic_write(self.directory / "checkpoint.json", content)
         except OSError as exc:
             raise CheckpointError(
                 "Checkpoint persistence failed; stop and inspect before resuming"
             ) from exc
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
         self.last_save_bytes = len(content)
         self._usage_by_run = usage_by_run
         self.last_save_seconds = time.monotonic() - started

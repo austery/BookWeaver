@@ -494,3 +494,43 @@ def test_a_title_page_marked_only_by_its_epub_type_gives_no_sentences(tmp_path: 
     judge_prompt = next(p for p in members.prompts if p.startswith("You are reviewing"))
     candidates = judge_prompt.split("CANDIDATES:\n", 1)[1].split("\n\nTABLE OF CONTENTS:", 1)[0]
     assert "on the title page" not in candidates
+
+
+@pytest.mark.parametrize(
+    "version", ["EXTRACTOR_VERSION", "RULE_VERSION", "SENTENCE_SELECTION_VERSION"]
+)
+def test_a_raised_version_misses_the_cached_glossary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    first = _run(tmp_path, FakeMembers())
+    monkeypatch.setattr(f"ai.term_panel.{version}", 99)
+    members = FakeMembers()
+
+    assert _run(tmp_path, members) != first
+    assert members.calls
+
+
+@pytest.mark.parametrize(
+    "versions,digest",
+    [
+        # Version 1 was computed before the versions were raised: only they may differ.
+        (1, "e4f347e2be08f90bc01c34d4f5183cfab9472cceaa26ead90f31516fd6534604"),
+        (None, "c58518658703149248576e88c1480a57c0a78cff06ce006de1fb0803464e963d"),
+    ],
+)
+def test_the_panel_cache_folder_name_is_pinned(
+    monkeypatch: pytest.MonkeyPatch, versions: int | None, digest: str
+) -> None:
+    import ai.term_panel as runner
+
+    for name in ("EXTRACTOR_VERSION", "RULE_VERSION", "SENTENCE_SELECTION_VERSION"):
+        if versions is not None:
+            monkeypatch.setattr(runner, name, versions)
+
+    assert digest == runner.panel_identity(
+        runner.resolve_panel("three-vendor", _PANEL),
+        source_signature="sha256:abc",
+        max_terms=20,
+        nominator_terms=20,
+        mode="auto",
+    )

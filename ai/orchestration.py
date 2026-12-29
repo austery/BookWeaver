@@ -11,7 +11,6 @@ Usage:
 from __future__ import annotations
 
 import os
-import tempfile
 import json
 import re
 from collections.abc import Sequence
@@ -65,7 +64,7 @@ from ai.term_extraction import (
 )
 from ai.ports.source import IBookSource
 
-from ai.adapters.providers._delimiter import SEPARATOR_OVERHEAD
+from ai.adapters.providers._delimiter import PROTOCOL_SEGMENT_TAGS, segment_overhead
 from ai.adapters.sources.epub_adapter import EpubSourceAdapter
 from ai.core.engine import EngineConfig, TranslationEngine
 from ai.core.glossary import GlossaryManager, TermUsage, measure_term_usage
@@ -73,6 +72,7 @@ from ai.core.glossary import GlossaryManager, TermUsage, measure_term_usage
 # TranslationError is re-exported for ai.cli, which may import only this module (tach).
 from ai.ports.provider import ITranslationProvider, TranslationError as TranslationError
 from ai.ports.source import TranslatedSegment
+from ai.shared.atomic_write import atomic_write
 
 
 # The one error for any input that is not an EPUB file (ADR-0003).
@@ -230,7 +230,7 @@ class TranslationOrchestrator:
             batch_segments = resilience.get("max_batch_segments", 200)
         if batch_segments is not None and (type(batch_segments) is not int or batch_segments <= 0):
             raise ValueError("max_batch_segments must be a positive integer")
-        bounds = BatchBounds(batch_chars, batch_segments, SEPARATOR_OVERHEAD)
+        bounds = BatchBounds(batch_chars, batch_segments, segment_overhead(PROTOCOL_SEGMENT_TAGS))
         content_signature = compute_content_signature(input_file)
         book = BookFingerprint(
             content_signature, compute_input_signature(input_file), frozenset(segment_ids)
@@ -779,33 +779,11 @@ class _SanityWarningLog:
             "warning_count": self.count,
             "warnings": [asdict(item) for items in self._by_segment.values() for item in items],
         }
-        temporary: Path | None = None
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(
-                "w",
-                encoding="utf-8",
-                dir=self.path.parent,
-                prefix=".warnings-",
-                delete=False,
-            ) as stream:
-                temporary = Path(stream.name)
-                json.dump(payload, stream, ensure_ascii=False, indent=2)
-            os.replace(temporary, self.path)
-            temporary = None
+            atomic_write(self.path, json.dumps(payload, ensure_ascii=False, indent=2))
         except OSError as exc:
-            _log_progress("sanity_warning_log", stderr=True, path=self.path, error=str(exc))
-        finally:
-            if temporary is not None:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError as exc:
-                    _log_progress(
-                        "sanity_warning_log",
-                        stderr=True,
-                        path=temporary,
-                        error=f"temporary file not removed ({exc})",
-                    )
+            for error in (str(exc), *getattr(exc, "__notes__", ())):
+                _log_progress("sanity_warning_log", stderr=True, path=self.path, error=error)
 
 
 def _emit_batch_sample(

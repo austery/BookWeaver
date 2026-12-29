@@ -11,9 +11,10 @@ model or the panel for the audit before it constructs any provider:
 2. ``extract_glossary`` runs a planned extraction with a provider the caller constructed;
    ``ai.term_panel.run_panel`` runs a planned panel.
 
-Rules kept exactly as before this module existed:
+Rules:
 
-- The cache key and file name (``glossary_cache_path``) are unchanged; they feed the prompt hash.
+- The cache file name (``glossary_cache_path``) carries ``EXTRACTOR_VERSION``, so a rule change
+  extracts again; the terms feed the prompt hash.
 - A cached glossary is reused only when the run keeps a resume store. A run without resume
   extracts again and overwrites the cached file, so a later resume of an older checkpoint made
   with other terms can stop on a prompt mismatch.
@@ -31,7 +32,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from ai.glossary_extractor import extract_glossary_from_epub, is_usable_glossary
+from ai.glossary_extractor import (
+    EXTRACTOR_VERSION,
+    extract_glossary_from_epub,
+    is_usable_glossary,
+)
 from ai.model_profiles import resolve_profile
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import ITranslationProvider
@@ -91,7 +96,7 @@ def glossary_cache_path(
     model_id: str,
     effort: str | None,
 ) -> Path:
-    """Preserve the version-1 extraction identity independently of output names."""
+    """The extraction request's identity, independent of output names."""
     identity = json.dumps(
         {
             "source": source_signature,
@@ -99,7 +104,7 @@ def glossary_cache_path(
             "max_terms": max_terms,
             "model": model_id,
             "effort": effort,
-            "extractor_version": 1,
+            "extractor_version": EXTRACTOR_VERSION,
         },
         sort_keys=True,
     )

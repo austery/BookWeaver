@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable
+import unicodedata
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
+
+from ai.core.model_json import parse_json_reply
 
 _PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
 # SPEC-028 §3.5: a term without a tier is fixed. A glossary with no tier anywhere renders exactly
@@ -78,6 +81,66 @@ def _alternatives(entry: dict[str, object]) -> list[str]:
     return [item.strip() for item in listed if isinstance(item, str) and item.strip()]
 
 
+_LEADING_ARTICLE = re.compile(r"^(?:the|a|an)\s+")
+
+
+def is_usable_term(entry: object) -> bool:
+    """Whether a glossary entry can constrain a translation: a term and its rendering.
+
+    Every source of terms shares this test and keeps its own policy: extraction drops the
+    entry, a Term Panel refuses the nomination, and a supplied file is only warned about.
+    """
+    return isinstance(entry, Mapping) and all(
+        isinstance(value, str) and value.strip()
+        for value in (entry.get("term"), entry.get("suggested_translation"))
+    )
+
+
+def _tells_terms_apart(char: str) -> bool:
+    return (
+        char.isalnum()
+        or char.isspace()
+        or char in "#^"
+        or unicodedata.category(char) in {"Sm", "Mn", "Mc", "Me"}
+    )
+
+
+def term_identity(term: str) -> str:
+    """The key under which two entries are the same term (SPEC-028 §3.3).
+
+    Lower case, hyphens as spaces, punctuation and a leading article removed. ``#``, ``^``, math
+    signs and combining marks stay, so C, C++ and C# differ, and so do O(n) and O(√n). A term
+    of punctuation alone is its own key.
+    """
+    composed = unicodedata.normalize("NFC", term).lower().replace("-", " ")
+    cleaned = "".join(char for char in composed if _tells_terms_apart(char))
+    key = _LEADING_ARTICLE.sub("", " ".join(cleaned.split()))
+    return key or term.strip().lower()
+
+
+def usable_terms(entries: Iterable[object]) -> list[dict[str, object]]:
+    """The usable entries, keeping the first of those that name the same term."""
+    kept: dict[str, dict[str, object]] = {}
+    for entry in entries:
+        if isinstance(entry, dict) and is_usable_term(entry):
+            kept.setdefault(term_identity(str(entry["term"])), entry)
+    return list(kept.values())
+
+
+def term_pattern(term: str) -> re.Pattern[str]:
+    """Where a term occurs in source text, for sentence selection and the usage report alike.
+
+    Case-insensitive, optional plural ending, so a very short term can match another word
+    (US and "uses"). The term matches as it is written, and also
+    without its parenthesised part and with its words joined by spaces or hyphens.
+    """
+    written = [r"\s+".join(re.escape(word) for word in term.split())]
+    words = [word for word in re.split(r"[\s/-]+", re.sub(r"\(.*?\)", "", term)) if word]
+    if words:
+        written.append(r"[\s-]+".join(re.escape(word) for word in words))
+    return re.compile(rf"(?<!\w)(?:{'|'.join(written)})(?:s|es)?(?!\w)", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class TermUsage:
     """How one glossary term was translated across the segments that contain it."""
@@ -117,8 +180,8 @@ def measure_term_usage(
 ) -> list[TermUsage]:
     """Count the translations used for each term across (source, translated) segment pairs.
 
-    This is a signal, not a verdict: a plural source form is not matched, a sound rewording
-    counts as missing, and a part of a compound translation can count as another option.
+    This is a signal, not a verdict: a sound rewording counts as missing, and a
+    part of a compound translation can count as another option.
     """
     segments = list(pairs)
     entries = list(terms)
@@ -127,12 +190,11 @@ def measure_term_usage(
     tiered = any("tier" in entry for entry in entries)
     usage: list[TermUsage] = []
     for entry in entries:
-        term = str(entry.get("term", "")).strip()
-        translation = str(entry.get("suggested_translation", "")).strip()
-        if not term or not translation:
+        if not is_usable_term(entry):
             continue
-        words = r"\s+".join(re.escape(word) for word in term.split())
-        pattern = re.compile(rf"(?<!\w){words}(?!\w)", re.IGNORECASE)
+        term = str(entry["term"]).strip()
+        translation = str(entry["suggested_translation"]).strip()
+        pattern = term_pattern(term)
         matched = [target for source, target in segments if pattern.search(source)]
         tier = entry.get("tier")
         fixed = tier == "fixed" or (tiered and tier is None)
@@ -168,10 +230,8 @@ def measure_term_usage(
 
 def validate_model_output(raw_output: str) -> dict[str, object]:
     """Validate model extraction output as glossary JSON payload."""
-    cleaned = _strip_markdown_json_fence(raw_output)
-
     try:
-        data = json.loads(cleaned)
+        data = parse_json_reply(raw_output)
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Model output is not valid JSON: {exc}\nRaw output:\n{raw_output[:200]}"
@@ -231,10 +291,3 @@ def _load_glossary_json_file(glossary_path: Path) -> dict[str, object]:
         raise ValueError(f"Invalid glossary JSON at {glossary_path}: root must be an object")
 
     return loaded
-
-
-def _strip_markdown_json_fence(raw_output: str) -> str:
-    cleaned = raw_output.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-    return cleaned.strip()

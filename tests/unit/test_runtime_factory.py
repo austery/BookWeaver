@@ -345,3 +345,13 @@ def test_a_claude_code_preset_reaches_claude_code_with_its_own_deadline(
     assert len(provider.translate_batch(["a", "b", "c"], system_prompt="Translate")) == 3
     assert provider.backend == "claude-code"
     assert deadlines["batch"] == 90 + 30
+
+
+def test_an_unknown_runtime_is_refused_instead_of_running_on_antigravity() -> None:
+    from dataclasses import replace
+
+    from ai.runtime_factory import create_subscription_provider
+
+    model = replace(resolve_profile(), runtime="new-runtime")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="new-runtime"):
+        create_subscription_provider(model, protocol="segment_tags", config={})

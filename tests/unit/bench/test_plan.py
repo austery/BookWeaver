@@ -175,3 +175,12 @@ def test_concurrent_reservations_share_a_single_cli_cap(tmp_path: Path, model_pl
         admitted = list(pool.map(reserve, range(20)))
     assert sum(admitted) == budget.calls_used == 3
     assert budget.budget_exhausted
+
+
+def test_a_benchmark_plans_batches_with_the_framing_production_sends() -> None:
+    from ai.adapters.providers._delimiter import segment_overhead
+    from ai.bench.inputs import PRODUCTION_DESIGN, engine_config
+
+    config = engine_config("prompt", PRODUCTION_DESIGN)
+
+    assert config.separator_overhead == segment_overhead("segment_tags")

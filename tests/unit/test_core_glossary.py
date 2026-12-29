@@ -8,9 +8,13 @@ import pytest
 from ai.core.glossary import (
     GlossaryManager,
     measure_term_usage,
+    term_identity,
+    term_pattern,
     terms_with_a_slash,
+    usable_terms,
     validate_model_output,
 )
+from ai.core.term_panel import select_sentences
 
 
 def _write_glossary(tmp_path: Path, data: dict[str, object]) -> Path:
@@ -326,3 +330,63 @@ def test_in_an_untiered_glossary_alternatives_stay_acceptable() -> None:
     usage = measure_term_usage(terms, [("garden", "园子")])
 
     assert (usage[0].missing, usage[0].option_counts) == (0, {"花园": 0, "园子": 1})
+
+
+def test_the_usage_report_finds_the_forms_the_panel_judged() -> None:
+    terms = [{"term": "city state", "suggested_translation": "城邦"}]
+    pairs = [
+        ("Greek city-states fought.", "城市国家"),
+        ("The city state grew.", "城邦"),
+        ("Many city states fell.", "都市国家"),
+    ]
+
+    usage = measure_term_usage(terms, pairs)[0]
+
+    assert (usage.segments, usage.missing, usage.consistent) == (3, 2, False)
+    assert len(select_sentences("city state", [source for source, _ in pairs])) == 3
+
+
+@pytest.mark.parametrize(
+    "term,text,found",
+    [
+        ("TCP/IP", "It speaks TCP/IP here.", True),
+        ("(sic)", "He wrote (sic) there.", True),
+        ("AAA (arrange, act) pattern", "The AAA (arrange, act) pattern works.", True),
+        ("AAA (arrange, act) pattern", "The AAA pattern works.", True),
+        ("C++", "Written in C++.", True),
+        ("art", "The artist left.", False),
+        ("PC", "Two PCs and an OS.", True),
+    ],
+)
+def test_a_term_is_found_as_written_and_in_its_plain_form(
+    term: str, text: str, found: bool
+) -> None:
+    assert bool(term_pattern(term).search(text)) is found
+
+
+def test_term_identity_keeps_what_tells_terms_apart() -> None:
+    different = ["C", "C++", "C#", "λόγος", "ψυχή", "Café", "Cafe", "→", "†"]
+    different += ["O(n)", "O(√n)", "O(2n)", "O(2^n)", "x < y", "x > y", "दिन", "दीन"]
+    assert len({term_identity(term) for term in different}) == len(different)
+    assert term_identity("The God-man,") == term_identity("god man") == "god man"
+    assert term_identity("Cafe\u0301") == term_identity("Café")
+
+
+def test_usable_terms_drops_incomplete_and_repeated_entries() -> None:
+    first = {"term": "The Polis", "suggested_translation": "城邦"}
+    cpp = {"term": "C++", "suggested_translation": "C++"}
+    entries = [
+        first,
+        {"term": "polis", "suggested_translation": "城市"},
+        {"term": "Unity", "suggested_translation": "  "},
+        {"term": None, "suggested_translation": "无"},
+        "Unity",
+        cpp,
+        {"term": "C#", "suggested_translation": "C#"},
+    ]
+    assert usable_terms(entries) == [first, cpp, entries[-1]]
+
+
+def test_a_term_of_joiners_alone_selects_no_sentence() -> None:
+    assert select_sentences("--", ["A -- b."]) == ()
+    assert select_sentences("→", ["A → b."]) == ("A → b.",)

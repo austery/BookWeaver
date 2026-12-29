@@ -33,6 +33,7 @@ from ai.ports.provider import (
     ProviderUnavailableError,
     TranslationError,
 )
+from ai.shared.atomic_write import atomic_write
 from ai.shared.output_checks import has_cjk, has_format_leakage
 
 # Per-batch response deadline; configurable as antigravity.timeout_seconds.
@@ -233,7 +234,6 @@ class _Certifications:
     def record(self, version: str, model_id: str, protocol: str) -> None:
         """Append one pass under an exclusive lock, then replace the file atomically."""
         directory = self._path.parent
-        temporary: Path | None = None
         try:
             directory.mkdir(parents=True, exist_ok=True)
             with (directory / f".{self._path.name}.lock").open("a") as lock:
@@ -249,29 +249,9 @@ class _Certifications:
                         "probed_at": datetime.now(UTC).isoformat(timespec="seconds"),
                     }
                 )
-                with tempfile.NamedTemporaryFile(
-                    "w",
-                    encoding="utf-8",
-                    dir=directory,
-                    prefix=".certifications-",
-                    delete=False,
-                ) as stream:
-                    temporary = Path(stream.name)
-                    json.dump(entries, stream, indent=2)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, self._path)
-                temporary = None
-                descriptor = os.open(directory, os.O_RDONLY)
-                try:
-                    os.fsync(descriptor)
-                finally:
-                    os.close(descriptor)
+                atomic_write(self._path, json.dumps(entries, indent=2))
         except OSError as exc:
             raise self._unavailable("Unwritable") from exc
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
 
 
 class SubscriptionCliProvider(ITranslationProvider):

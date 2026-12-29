@@ -214,7 +214,7 @@ def test_the_identity_for_default_options_is_unchanged(tmp_path: Path) -> None:
         "system_prompt_hash": prompt,
         "protocol": "segment_tags",
         "max_batch_chars": 60000,
-        "separator_overhead": 6,
+        "separator_overhead": 30,
         "max_batch_segments": 200,
     }
 

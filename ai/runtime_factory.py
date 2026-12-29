@@ -6,7 +6,6 @@ import sys
 import uuid
 import json
 import os
-import tempfile
 from pathlib import Path
 from dataclasses import asdict, dataclass
 from collections.abc import Callable, Sequence
@@ -25,6 +24,7 @@ from ai.ports.provider import (
     RateLimitError,
     TranslationError,
 )
+from ai.shared.atomic_write import atomic_write
 
 
 class PaidAuthorizationError(ValueError):
@@ -241,6 +241,8 @@ def create_subscription_provider(
             timeout_seconds=_cli_timeout(config, "claude_code"),
             before_model_call=before_model_call,
         )
+    if model.runtime != "antigravity":
+        raise ValueError(f"No subscription provider for runtime {model.runtime!r}")
     return AntigravityProvider(
         model,
         protocol=protocol,
@@ -267,7 +269,6 @@ class DefaultProviderFactory:
             self._runtime = runtime
         if self._audit_directory is None:
             return
-        self._audit_directory.mkdir(parents=True, exist_ok=True)
         usage = self.usage_snapshot()
         payload = {
             "run_id": self._run_id,
@@ -276,24 +277,7 @@ class DefaultProviderFactory:
             "summary": usage[1] if usage is not None else None,
             "usage_scope": "metered_api_requests",
         }
-        temporary: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self._audit_directory, delete=False
-            ) as stream:
-                temporary = Path(stream.name)
-                json.dump(payload, stream, indent=2)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self._audit_directory / f"{self._run_id}.json")
-            descriptor = os.open(self._audit_directory, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        atomic_write(self._audit_directory / f"{self._run_id}.json", json.dumps(payload, indent=2))
 
     def usage_snapshot(self) -> tuple[str, dict[str, int | None]] | None:
         provider = self._runtime.get("provider")

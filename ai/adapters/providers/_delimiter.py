@@ -32,7 +32,8 @@ _FENCED_WRAPPER_PATTERN = re.compile(
 PROTOCOL_DELIMITER = "delimiter"
 PROTOCOL_SEGMENT_TAGS = "segment_tags"
 
-SEPARATOR_OVERHEAD: int = len(_BATCH_SEPARATOR)  # 6 chars
+SEPARATOR_OVERHEAD: int = len(_BATCH_SEPARATOR)  # 6 chars, ``delimiter`` protocol only
+_TAG_JOINER = "\n\n"
 
 _BATCH_PROMPT_ADDENDUM = (
     "\n\nIMPORTANT: The input contains multiple text sections separated"
@@ -108,9 +109,22 @@ def join_segments(
         return segments[0]
     if mode == PROTOCOL_DELIMITER:
         return _BATCH_SEPARATOR.join(segments)
-    return "\n\n".join(
-        f'<segment id="{idx}">{segment}</segment>' for idx, segment in enumerate(segments, start=1)
-    )
+    return _TAG_JOINER.join(_tagged(idx, segment) for idx, segment in enumerate(segments, start=1))
+
+
+def _tagged(number: int, text: str) -> str:
+    return f'<segment id="{number}">{text}</segment>'
+
+
+def segment_overhead(protocol: str) -> int:
+    """Characters the framing adds per segment, for planning batch size.
+
+    Tags are measured with a three-digit id, so longer batches are only underestimated
+    by one character per segment past 999.
+    """
+    if _validate_protocol(protocol) == PROTOCOL_DELIMITER:
+        return SEPARATOR_OVERHEAD
+    return len(_tagged(999, "")) + len(_TAG_JOINER)
 
 
 def split_response(

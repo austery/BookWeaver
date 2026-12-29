@@ -7,12 +7,15 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from ai.adapters.sources.epub_adapter import EpubSourceAdapter
 from ai.glossary_extractor import (
     _build_extraction_prompt,
     _collect_spine_blocks,
     _looks_like_index_content,
     _validate_and_parse_glossary,
+    body_documents,
     extract_epub_index_and_toc,
+    locate_index_and_toc,
     extract_glossary_from_epub,
 )
 
@@ -1020,7 +1023,7 @@ def test_extraction_cache_keeps_only_usable_terms(tmp_path: Path) -> None:
     assert data["critical_terminology"] == [
         {"term": "Connascence", "suggested_translation": "共生性"}
     ]
-    assert not list(tmp_path.glob("*.tmp"))
+    assert sorted(tmp_path.iterdir()) == sorted([epub, output_path])
 
 
 def test_extraction_rejects_non_list_terms_without_writing(tmp_path: Path) -> None:
@@ -1067,3 +1070,203 @@ def test_full_index_extraction_is_not_cut_to_max_terms(tmp_path: Path) -> None:
         full_index=True,
     )
     assert len(json.loads(output_path.read_text(encoding="utf-8"))["critical_terminology"]) == 5
+
+
+def _rewrite(epub: Path, changes: dict[str, bytes], renames: dict[str, str] | None = None) -> None:
+    with zipfile.ZipFile(epub) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    files.update(changes)
+    for old, new in (renames or {}).items():
+        files[new] = files.pop(old)
+    with zipfile.ZipFile(epub, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+
+
+_INDEX_TEXT = " ".join(f"Term{number}, {number}" for number in range(40))
+
+
+@pytest.mark.parametrize("problem", ["utf-16", "percent-encoded href"])
+def test_an_index_translation_can_read_is_read_for_terms_too(tmp_path: Path, problem: str) -> None:
+    href = "my%20index.xhtml" if problem == "percent-encoded href" else "index.xhtml"
+    epub = _make_spine_epub(tmp_path, [("idx", href, f"<p>{_INDEX_TEXT}</p>")])
+    if problem == "utf-16":
+        document = _wrap_xhtml(f"<p>{_INDEX_TEXT}</p>").replace(
+            'version="1.0"', 'version="1.0" encoding="utf-16"'
+        )
+        _rewrite(epub, {"OEBPS/index.xhtml": document.encode("utf-16")})
+    else:
+        _rewrite(epub, {}, {f"OEBPS/{href}": "OEBPS/my index.xhtml"})
+
+    assert "Term39, 39" in extract_epub_index_and_toc(epub)[0]
+    assert any("Term39" in segment.text for segment in EpubSourceAdapter(epub).get_segments())
+
+
+def test_an_unreadable_document_is_skipped_and_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    epub = _make_spine_epub(
+        tmp_path,
+        [("bad", "bad.xhtml", "x"), ("idx", "index.xhtml", f"<p>{_INDEX_TEXT}</p>")],
+    )
+    _rewrite(epub, {"OEBPS/bad.xhtml": b"<html>\xff\xfe\xfa</html>"})
+
+    extract_glossary_from_epub(epub, tmp_path / "g.json", lambda _prompt: _VALID_GLOSSARY_JSON)
+    assert body_documents(epub, "index.xhtml") == []  # reads the same document again
+
+    skipped = [line for line in capsys.readouterr().out.splitlines() if "Skipped" in line]
+    assert len(skipped) == 1 and "OEBPS/bad.xhtml" in skipped[0]
+    extract_epub_index_and_toc(epub)
+    assert "OEBPS/bad.xhtml" in capsys.readouterr().out, "a second extraction names it again"
+
+
+@pytest.mark.parametrize("problem", ["checksum", "encrypted", "compression"])
+def test_a_damaged_document_does_not_stop_term_extraction(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str
+) -> None:
+    epub = _make_spine_epub(
+        tmp_path, [("bad", "bad.xhtml", "DAMAGED"), ("ok", "ok.xhtml", "<p>Fine</p>")]
+    )
+    data = bytearray(epub.read_bytes())
+    if problem == "checksum":
+        data = data.replace(b"DAMAGED", b"damaged")
+    else:  # change the document's central directory entry
+        entry = data.rindex(b"PK\x01\x02", 0, data.rindex(b"OEBPS/bad.xhtml"))
+        offset, value = (8, 1) if problem == "encrypted" else (10, 99)
+        data[entry + offset] = value
+    epub.write_bytes(data)
+
+    assert body_documents(epub, None) == ["Fine"]
+    assert "bad.xhtml cannot be read" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="bad.xhtml cannot be read"):
+        EpubSourceAdapter(epub).get_segments()
+
+
+def test_translation_and_terms_agree_on_which_files_are_a_table_of_contents(
+    tmp_path: Path,
+) -> None:
+    contents = ["toc01.xhtml", "TableOfContents.xhtml", "part1_contents2.xhtml"]
+    chapters = ["stockholm.xhtml", "discontents.xhtml"]
+    epub = _make_spine_epub(
+        tmp_path,
+        [(f"d{n}", name, f"<p>Body of {name}</p>") for n, name in enumerate(contents + chapters)],
+    )
+
+    expected = [f"Body of {name}" for name in chapters]
+    assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == expected
+    assert [block.text for block in _collect_spine_blocks(epub)] == expected
+    assert body_documents(epub, None) == expected
+
+
+def test_an_encoded_href_is_still_a_table_of_contents(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("t", "%74oc01.xhtml", "<p>Chapter list</p>")])
+    _rewrite(epub, {}, {"OEBPS/%74oc01.xhtml": "OEBPS/toc01.xhtml"})
+
+    assert body_documents(epub, None) == []
+    assert EpubSourceAdapter(epub).get_segments() == []
+
+
+def test_a_name_that_is_encoded_twice_is_still_a_chapter(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "%2574oc01.xhtml", "<p>Chapter</p>")])
+    _rewrite(epub, {}, {"OEBPS/%2574oc01.xhtml": "OEBPS/%74oc01.xhtml"})
+
+    assert body_documents(epub, None) == ["Chapter"]
+    assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == ["Chapter"]
+
+
+def test_a_file_whose_own_name_looks_encoded_is_a_chapter_for_terms_too(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "%74oc01.xhtml", "<p>Chapter</p>")])
+
+    assert body_documents(epub, None) == ["Chapter"]
+    assert [block.text for block in _collect_spine_blocks(epub)] == ["Chapter"]
+    assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == ["Chapter"]
+
+
+def test_an_encoded_title_page_gives_no_sentences(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("t", "front%20title.xhtml", "<p>By A. Author</p>")])
+    _rewrite(epub, {}, {"OEBPS/front%20title.xhtml": "OEBPS/front title.xhtml"})
+
+    assert body_documents(epub, None) == []
+
+
+_FUNDS_CHAPTER = (
+    "<h1>Index Funds</h1><p>The first of them was sold in Philadelphia, 1976, and few people "
+    "wanted to buy it at the time.</p><p id='index-1'>It owns every share in the market, so it "
+    "asks its owner for no opinion about any one company at all.</p>"
+).replace("'", '"')
+_COPYRIGHT_PAGE = (
+    "<p>Copyright by A. Author</p><p>Example Press, New York, 2008</p><p>All rights reserved</p>"
+    "<p>Printed in Canada</p><p>Cover design by B. Artist</p><p>First edition</p>"
+)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize(
+    ("href", "content"),
+    [
+        ("Index%20Funds.xhtml", _FUNDS_CHAPTER),
+        ("why-indexing-works.xhtml", _FUNDS_CHAPTER),
+        ("index/chapter1.xhtml", _FUNDS_CHAPTER.replace("<p", "<div").replace("</p>", "</div>")),
+        ("index_split_000.html", _COPYRIGHT_PAGE),
+        ("index_split_003.html", _FUNDS_CHAPTER),
+    ],
+)
+def test_a_chapter_is_not_an_index_because_of_its_file_name(
+    tmp_path: Path, href: str, content: str, encoding: str
+) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", href, content)])
+    name = f"OEBPS/{href}"
+    _rewrite(epub, {name: _wrap_xhtml(content).encode(encoding)}, {name: name.replace("%20", " ")})
+
+    located = locate_index_and_toc(epub)
+
+    assert (located.index_text, located.index_href) == ("", None)
+    assert len(body_documents(epub, located.index_href)) == 1
+    with pytest.raises(ValueError, match="--glossary-mode deep-scan"):
+        extract_glossary_from_epub(epub, tmp_path / "g.json", lambda _prompt: "not called")
+
+
+_SENTENCE = "a thing that is described here at some length, as a glossary does for its readers."
+
+
+@pytest.mark.parametrize(
+    ("href", "content"),
+    [
+        ("index.xhtml", "<p>adapter</p><p>bridge</p><p>command</p>"),  # page numbers removed
+        ("glossary.xhtml", f"<p>Adapter: {_SENTENCE}</p><p>Bridge: {_SENTENCE}</p>"),
+        ("index_split_050.html", f"<h2>Glossary</h2><p>Adapter: {_SENTENCE}</p>"),
+        (
+            "index_split_051.html",
+            "<p>adapter, 1</p><p>bridge, 2</p><p>command, 3</p><p>e, f, 4</p>",
+        ),
+    ],
+)
+def test_a_real_index_after_calibre_chapters_is_still_found(
+    tmp_path: Path, href: str, content: str
+) -> None:
+    epub = _make_spine_epub(
+        tmp_path, [("c", "index_split_003.html", _FUNDS_CHAPTER), ("i", href, content)]
+    )
+    assert locate_index_and_toc(epub).index_href == href
+
+
+def test_an_index_with_a_calibre_name_is_found_before_the_last_pages(tmp_path: Path) -> None:
+    lines = "<p>adapter, 1</p><p>bridge, 2</p><p>command, 3</p><p>decorator, 4</p>"
+    after = [(f"a{n}", f"notes{n}.xhtml", "<p>Notes</p>") for n in range(10)]
+    epub = _make_spine_epub(tmp_path, [("i", "index_split_020.html", lines), *after])
+    assert locate_index_and_toc(epub).index_href == "index_split_020.html"
+
+
+def test_a_style_sheet_named_index_is_not_the_index(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "one.xhtml", "<p>Body</p>")])
+    with zipfile.ZipFile(epub) as archive:
+        package = archive.read("OEBPS/content.opf").decode()
+    style = '<item id="css" href="index.css" media-type="text/css"/></manifest>'
+    _rewrite(
+        epub,
+        {
+            "OEBPS/content.opf": package.replace("</manifest>", style).encode(),
+            "OEBPS/index.css": b"p { margin: 0 } " * 20,
+        },
+    )
+    assert locate_index_and_toc(epub).index_text == ""
