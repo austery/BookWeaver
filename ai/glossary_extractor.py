@@ -37,6 +37,7 @@ from ai.shared.atomic_write import atomic_write
 
 
 _INDEX_DOC_HINTS = ("index", "idx", "glossary")
+_PAGE_MEDIA_TYPES = {"application/xhtml+xml", "text/html"}  # as translation
 
 # Content-based heuristics for Kindle/generic EPUBs where the index file
 # isn't named "index.xhtml" but starts with alphabetical navigation markers.
@@ -486,7 +487,8 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
         for item_id, item in model.manifest_items.items():
             resolved_path = resolve_opf_href(model.opf_path, item.href)
 
-            if _is_index_document(item.href) and not index_text:
+            is_page = item.media_type in _PAGE_MEDIA_TYPES  # not index.css
+            if is_page and _is_index_document(item.href) and not index_text:
                 try:
                     raw = _read(zf, epub_path, resolved_path)
                     extracted = _xhtml_to_text(raw)

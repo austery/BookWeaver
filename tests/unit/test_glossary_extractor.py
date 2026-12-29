@@ -1255,3 +1255,18 @@ def test_an_index_with_a_calibre_name_is_found_before_the_last_pages(tmp_path: P
     after = [(f"a{n}", f"notes{n}.xhtml", "<p>Notes</p>") for n in range(10)]
     epub = _make_spine_epub(tmp_path, [("i", "index_split_020.html", lines), *after])
     assert locate_index_and_toc(epub).index_href == "index_split_020.html"
+
+
+def test_a_style_sheet_named_index_is_not_the_index(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "one.xhtml", "<p>Body</p>")])
+    with zipfile.ZipFile(epub) as archive:
+        package = archive.read("OEBPS/content.opf").decode()
+    style = '<item id="css" href="index.css" media-type="text/css"/></manifest>'
+    _rewrite(
+        epub,
+        {
+            "OEBPS/content.opf": package.replace("</manifest>", style).encode(),
+            "OEBPS/index.css": b"p { margin: 0 } " * 20,
+        },
+    )
+    assert locate_index_and_toc(epub).index_text == ""
