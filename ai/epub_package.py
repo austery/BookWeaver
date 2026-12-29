@@ -793,8 +793,9 @@ def resolve_opf_href(opf_path: str, href: str) -> str:
 _XML_ENCODING = re.compile(rb"""^<\?xml[^>]*\bencoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
 
 
-def _zip_member(doc_path: str, names: set[str]) -> str:
-    """The archive member for a spine href; manifest hrefs are URLs, so may be %-encoded."""
+def find_member(archive: zipfile.ZipFile, doc_path: str) -> str:
+    """The archive member for a resolved package path; manifest hrefs are URLs, so may be %-encoded."""
+    names = set(archive.namelist())
     if doc_path in names:
         return doc_path
     decoded = unquote(doc_path)
@@ -828,7 +829,7 @@ def read_document(archive: zipfile.ZipFile, path: str) -> tuple[str, str]:
     Raises ValueError, naming the document, when it is missing, damaged, encrypted or in
     an encoding that cannot be decoded.
     """
-    member = _zip_member(path, set(archive.namelist()))
+    member = find_member(archive, path)
     try:
         data = archive.read(member)
     except (zipfile.BadZipFile, zlib.error, RuntimeError) as exc:

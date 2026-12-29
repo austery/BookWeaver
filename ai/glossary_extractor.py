@@ -8,6 +8,7 @@ and output them as a structured JSON glossary (Strategy A — minimal interventi
 from __future__ import annotations
 
 import html
+from html.parser import HTMLParser
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -15,7 +16,6 @@ import zipfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import unquote
 from collections.abc import Callable, Iterator
 
 from ai.core.glossary import (
@@ -27,6 +27,7 @@ from ai.core.glossary import (
 from ai.core.index_signal_scorer import IndexSignalScore, IndexSignalScorer
 from ai.core.local_glossary_candidates import TextBlock
 from ai.epub_package import (
+    find_member,
     is_toc_filename,
     load_epub_package,
     parse_xhtml,
@@ -274,30 +275,68 @@ def _report_skipped(epub_path: Path, reason: str) -> None:
 
 
 _INVISIBLE_TAGS = {"head", "script", "style"}
-# A self-closing tag has no content to remove, so it must not match up to a later end tag.
-_INVISIBLE_ELEMENT_RE = re.compile(
-    r"<((?:[\w.-]+:)?(?:head|script|style))\b(?:[^>]*[^/>])?>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
-)
 
 
-def _visible_text(node: ET.Element) -> Iterator[str]:
-    if _local_name(node.tag).lower() in _INVISIBLE_TAGS:
-        return
-    if node.text:
-        yield node.text
-    for child in node:
-        yield from _visible_text(child)
-        if child.tail:
-            yield child.tail
+def _visible_text(root: ET.Element) -> Iterator[str]:
+    pending: list[ET.Element | str] = [root]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            yield item
+            continue
+        if _local_name(item.tag).lower() not in _INVISIBLE_TAGS:
+            if item.text:
+                yield item.text
+            for child in reversed(item):
+                if child.tail:
+                    pending.append(child.tail)
+                pending.append(child)
+
+
+class _VisibleTextParser(HTMLParser):
+    """The same text from a document that is not well-formed XML, read as a browser would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self._hidden_by: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        name = tag.rpartition(":")[2]
+        if self._hidden_by is None and name in _INVISIBLE_TAGS:
+            self._hidden_by = tag
+        elif name == "body":  # ends a head that was never closed
+            self._hidden_by = None
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """A self-closing tag hides nothing."""
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self._hidden_by:
+            self._hidden_by = None
+
+    def handle_data(self, data: str) -> None:
+        if self._hidden_by is None:
+            self.parts.append(data)
 
 
 def _xhtml_to_text(xhtml: str) -> str:
     """Extract the text a reader sees, without tags, metadata, scripts or styles."""
     try:
-        root = parse_xhtml(xhtml)
-        return " ".join(_visible_text(root)).strip()
+        return " ".join(_visible_text(parse_xhtml(xhtml))).strip()
     except ET.ParseError:
-        return re.sub(r"<[^>]+>", " ", _INVISIBLE_ELEMENT_RE.sub(" ", xhtml)).strip()
+        parser = _VisibleTextParser()
+        parser.feed(xhtml)
+        parser.close()
+        return " ".join(parser.parts).strip()
+
+
+def _is_toc_document(archive: zipfile.ZipFile, path: str) -> bool:
+    """Judge the name of the file itself: the manifest may spell it percent-encoded."""
+    try:
+        return is_toc_filename(find_member(archive, path))
+    except ValueError:
+        return False  # missing: the read that follows reports it
 
 
 def _separate_mixed_index(text: str) -> tuple[str, str]:
@@ -561,7 +600,7 @@ def body_documents(epub_path: Path, index_href: str | None) -> list[str]:
             if (
                 item.href == index_href
                 or "nav" in item.properties.split()
-                or is_toc_filename(unquote(item.href))
+                or _is_toc_document(zf, resolve_opf_href(model.opf_path, item.href))
                 or _TITLE_PAGE_HINT_RE.search(stem)
             ):
                 continue
@@ -796,13 +835,16 @@ def _collect_spine_blocks(epub_path: Path) -> list[TextBlock]:
     blocks: list[TextBlock] = []
 
     # Filter out TOC (both by filename hints and by spine@toc declaration)
-    content_items = [
-        (idx, idref)
-        for idx, idref in enumerate(model.spine_itemrefs)
-        if idref in model.manifest_items
-        and idref != model.toc_item_id  # Skip nav/toc declared via spine@toc
-        and not is_toc_filename(unquote(model.manifest_items[idref].href))
-    ]
+    with zipfile.ZipFile(epub_path, "r") as zf:
+        content_items = [
+            (idx, idref)
+            for idx, idref in enumerate(model.spine_itemrefs)
+            if idref in model.manifest_items
+            and idref != model.toc_item_id  # Skip nav/toc declared via spine@toc
+            and not _is_toc_document(
+                zf, resolve_opf_href(model.opf_path, model.manifest_items[idref].href)
+            )
+        ]
 
     if not content_items:
         return blocks

@@ -13,6 +13,7 @@ from ai.glossary_extractor import (
     _collect_spine_blocks,
     _looks_like_index_content,
     _validate_and_parse_glossary,
+    _xhtml_to_text,
     body_documents,
     extract_epub_index_and_toc,
     extract_glossary_from_epub,
@@ -1022,7 +1023,7 @@ def test_extraction_cache_keeps_only_usable_terms(tmp_path: Path) -> None:
     assert data["critical_terminology"] == [
         {"term": "Connascence", "suggested_translation": "共生性"}
     ]
-    assert not list(tmp_path.glob("*.tmp"))
+    assert sorted(tmp_path.iterdir()) == sorted([epub, output_path])
 
 
 def test_extraction_rejects_non_list_terms_without_writing(tmp_path: Path) -> None:
@@ -1117,7 +1118,7 @@ def test_an_unreadable_document_is_skipped_and_named_once(
     assert len(skipped) == 1 and "OEBPS/bad.xhtml" in skipped[0]
 
 
-@pytest.mark.parametrize("problem", ["checksum", "encrypted"])
+@pytest.mark.parametrize("problem", ["checksum", "encrypted", "compression"])
 def test_a_damaged_document_does_not_stop_term_extraction(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str
 ) -> None:
@@ -1127,8 +1128,10 @@ def test_a_damaged_document_does_not_stop_term_extraction(
     data = bytearray(epub.read_bytes())
     if problem == "checksum":
         data = data.replace(b"DAMAGED", b"damaged")
-    else:  # bit 0 of the flags in the document's central directory entry
-        data[data.rindex(b"PK\x01\x02", 0, data.rindex(b"OEBPS/bad.xhtml")) + 8] |= 1
+    else:  # change the document's central directory entry
+        entry = data.rindex(b"PK\x01\x02", 0, data.rindex(b"OEBPS/bad.xhtml"))
+        offset, value = (8, 1) if problem == "encrypted" else (10, 99)
+        data[entry + offset] = value
     epub.write_bytes(data)
 
     assert body_documents(epub, None) == ["Fine"]
@@ -1185,3 +1188,32 @@ def test_a_name_that_is_encoded_twice_is_still_a_chapter(tmp_path: Path) -> None
 
     assert body_documents(epub, None) == ["Chapter"]
     assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == ["Chapter"]
+
+
+def test_a_file_whose_own_name_looks_encoded_is_a_chapter_for_terms_too(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "%74oc01.xhtml", "<p>Chapter</p>")])
+
+    assert body_documents(epub, None) == ["Chapter"]
+    assert [block.text for block in _collect_spine_blocks(epub)] == ["Chapter"]
+    assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == ["Chapter"]
+
+
+@pytest.mark.parametrize(
+    "markup,expected",
+    [
+        ('<script data-if="a > b"/><p>One</p><script>x</script><p>Two</p>', "One Two"),
+        ("<!-- <script> --><p>One</p><script>x</script><p>Two</p>", "One Two"),
+        ("<p>One</p><script>var hidden = 1;", "One"),
+        ("<head><title>Meta</title><body><p>One</p></body>", "One"),
+    ],
+)
+def test_a_malformed_document_keeps_its_text_and_hides_its_scripts(
+    markup: str, expected: str
+) -> None:
+    assert " ".join(_xhtml_to_text(f"<html>&undefined;{markup}").split()) == (
+        f"&undefined; {expected}"
+    )
+
+
+def test_deeply_nested_markup_is_read() -> None:
+    assert _xhtml_to_text("<p>" * 5000 + "Deep" + "</p>" * 5000) == "Deep"

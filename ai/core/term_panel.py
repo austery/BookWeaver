@@ -135,6 +135,8 @@ def select_sentences(term: str, documents: Sequence[str]) -> tuple[str, ...]:
     If that finds nothing, every word of four or more letters must occur (as a stem) in one
     sentence. Different documents first, then book order. Long sentences are clipped.
     """
+    if not any(char.isalnum() for char in term):
+        return ()
     words = [word for word in re.split(r"[\s/-]+", re.sub(r"\(.*?\)", "", term)) if word]
     phrase = term_pattern(term)
     stems = [word.lower()[: max(4, len(word) - 3)] for word in words if len(word) >= 4]
