@@ -15,6 +15,7 @@ from ai.glossary_extractor import (
     _validate_and_parse_glossary,
     body_documents,
     extract_epub_index_and_toc,
+    locate_index_and_toc,
     extract_glossary_from_epub,
 )
 
@@ -1186,3 +1187,71 @@ def test_an_encoded_title_page_gives_no_sentences(tmp_path: Path) -> None:
     _rewrite(epub, {}, {"OEBPS/front%20title.xhtml": "OEBPS/front title.xhtml"})
 
     assert body_documents(epub, None) == []
+
+
+_FUNDS_CHAPTER = (
+    "<h1>Index Funds</h1><p>The first of them was sold in Philadelphia, 1976, and few people "
+    "wanted to buy it at the time.</p><p id='index-1'>It owns every share in the market, so it "
+    "asks its owner for no opinion about any one company at all.</p>"
+).replace("'", '"')
+_COPYRIGHT_PAGE = (
+    "<p>Copyright by A. Author</p><p>Example Press, New York, 2008</p><p>All rights reserved</p>"
+    "<p>Printed in Canada</p><p>Cover design by B. Artist</p><p>First edition</p>"
+)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize(
+    ("href", "content"),
+    [
+        ("Index%20Funds.xhtml", _FUNDS_CHAPTER),
+        ("why-indexing-works.xhtml", _FUNDS_CHAPTER),
+        ("index/chapter1.xhtml", _FUNDS_CHAPTER.replace("<p", "<div").replace("</p>", "</div>")),
+        ("index_split_000.html", _COPYRIGHT_PAGE),
+        ("index_split_003.html", _FUNDS_CHAPTER),
+    ],
+)
+def test_a_chapter_is_not_an_index_because_of_its_file_name(
+    tmp_path: Path, href: str, content: str, encoding: str
+) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", href, content)])
+    name = f"OEBPS/{href}"
+    _rewrite(epub, {name: _wrap_xhtml(content).encode(encoding)}, {name: name.replace("%20", " ")})
+
+    located = locate_index_and_toc(epub)
+
+    assert (located.index_text, located.index_href) == ("", None)
+    assert len(body_documents(epub, located.index_href)) == 1
+    with pytest.raises(ValueError, match="--glossary-mode deep-scan"):
+        extract_glossary_from_epub(epub, tmp_path / "g.json", lambda _prompt: "not called")
+
+
+_SENTENCE = "a thing that is described here at some length, as a glossary does for its readers."
+
+
+@pytest.mark.parametrize(
+    ("href", "content"),
+    [
+        ("index.xhtml", "<p>adapter</p><p>bridge</p><p>command</p>"),  # page numbers removed
+        ("glossary.xhtml", f"<p>Adapter: {_SENTENCE}</p><p>Bridge: {_SENTENCE}</p>"),
+        ("index_split_050.html", f"<h2>Glossary</h2><p>Adapter: {_SENTENCE}</p>"),
+        (
+            "index_split_051.html",
+            "<p>adapter, 1</p><p>bridge, 2</p><p>command, 3</p><p>e, f, 4</p>",
+        ),
+    ],
+)
+def test_a_real_index_after_calibre_chapters_is_still_found(
+    tmp_path: Path, href: str, content: str
+) -> None:
+    epub = _make_spine_epub(
+        tmp_path, [("c", "index_split_003.html", _FUNDS_CHAPTER), ("i", href, content)]
+    )
+    assert locate_index_and_toc(epub).index_href == href
+
+
+def test_an_index_with_a_calibre_name_is_found_before_the_last_pages(tmp_path: Path) -> None:
+    lines = "<p>adapter, 1</p><p>bridge, 2</p><p>command, 3</p><p>decorator, 4</p>"
+    after = [(f"a{n}", f"notes{n}.xhtml", "<p>Notes</p>") for n in range(10)]
+    epub = _make_spine_epub(tmp_path, [("i", "index_split_020.html", lines), *after])
+    assert locate_index_and_toc(epub).index_href == "index_split_020.html"

@@ -134,6 +134,58 @@ def _looks_like_index_by_line_pattern(xhtml: str) -> bool:
     return index_like_lines >= min_lines and ratio >= min_ratio
 
 
+_BLOCK_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "dd", "dt", "td", "div", "blockquote"}
+_SENTENCE_END_RE = re.compile(r"[.!?。！？][\"'”’)\]\s\d*†]*$")
+_MIN_SENTENCE_BLOCK = 80
+# calibre cuts one file into index_split_000, index_split_001, ...: every chapter has the name.
+_SPLIT_FILE_RE = re.compile(r"_split_\d+", re.IGNORECASE)
+# Signals by which the page itself, not its file name, says that it is an index.
+_INDEX_MARKUP_REASONS = {"epub_type", "css_class", "heading"}
+
+
+def _is_running_prose(xhtml: str) -> bool:
+    """Whether most of the text sits in long blocks that end as sentences do."""
+    try:
+        nodes = list(parse_xhtml(xhtml).iter())
+    except ET.ParseError:
+        blocks = [" ".join(part.split()) for part in re.sub(r"<[^>]+>", "\n", xhtml).split("\n")]
+    else:
+        blocks = [
+            " ".join("".join(node.itertext()).split())
+            for node in nodes
+            if _local_name(node.tag).lower() in _BLOCK_TAGS
+            and not any(
+                _local_name(child.tag).lower() in _BLOCK_TAGS
+                for child in node.iter()
+                if child is not node
+            )
+        ]
+    total = sum(len(block) for block in blocks)
+    prose = sum(
+        len(block)
+        for block in blocks
+        if len(block) >= _MIN_SENTENCE_BLOCK and _SENTENCE_END_RE.search(block)
+    )
+    return prose * 2 > total
+
+
+def _only_named_like_an_index(href: str, xhtml: str) -> bool:
+    """Whether a page has "index" in its file name but reads like a chapter (Index Funds).
+
+    A page that shows itself to be an index, by markup or by its lines, is never one of these.
+    A glossary holds sentences, so its name is trusted.
+    """
+    if "glossary" in href.lower():
+        return False
+    if _INDEX_MARKUP_REASONS & set(
+        IndexSignalScorer().score_document(href="", xhtml=xhtml).reasons
+    ):
+        return False
+    if _looks_like_index_content(_xhtml_to_text(xhtml)) or _looks_like_index_by_line_pattern(xhtml):
+        return False
+    return bool(_SPLIT_FILE_RE.search(href)) or _is_running_prose(xhtml)
+
+
 # Part of every glossary cache key. Raise it when a prompt below, the text it is given, or the
 # handling of the reply changes, so that glossaries made the old way are extracted again.
 EXTRACTOR_VERSION = 2
@@ -366,7 +418,7 @@ def _select_scored_index(epub_path: Path) -> tuple[str, str | None]:
                 continue
 
             score = scorer.score_document(href=item.href, xhtml=raw)
-            if not scorer.is_strong_candidate(score):
+            if not scorer.is_strong_candidate(score) or _only_named_like_an_index(item.href, raw):
                 continue
 
             extracted = _xhtml_to_text(raw)
@@ -406,7 +458,8 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
     0. Signal-scored detection — scans all spine docs for strong index/glossary
        signals (epub:type, CSS classes, filename hints, heading markers).
        Handles non-standard structures (ix01.xhtml, class="glossary", etc.).
-    1. Filename hints ("index", "idx") — fast, works for standard EPUB naming.
+    1. Filename hints ("index", "idx") — fast, works for standard EPUB naming. A chapter
+       that only has such a name (Index Funds, index_split_003) does not count, here or in 0.
     2. Content heuristics — scans the last 10 spine docs in reverse for
        alphabetical nav markers (e.g. Kindle format uses "[ A ][ B ][ C ]").
     3. Line-pattern heuristics — scans tail spine docs for index-like entry lines
@@ -437,7 +490,9 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
                 try:
                     raw = _read(zf, epub_path, resolved_path)
                     extracted = _xhtml_to_text(raw)
-                    if _is_placeholder_index_text(extracted):
+                    if _is_placeholder_index_text(extracted) or _only_named_like_an_index(
+                        item.href, raw
+                    ):
                         continue
                     if _looks_like_index_content(extracted) or _looks_like_index_by_line_pattern(
                         raw
