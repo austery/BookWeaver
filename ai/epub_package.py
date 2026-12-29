@@ -795,12 +795,11 @@ _XML_ENCODING = re.compile(rb"""^<\?xml[^>]*\bencoding\s*=\s*["']([A-Za-z0-9._-]
 
 def find_member(archive: zipfile.ZipFile, doc_path: str) -> str:
     """The archive member for a resolved package path; manifest hrefs are URLs, so may be %-encoded."""
-    names = set(archive.namelist())
-    if doc_path in names:
-        return doc_path
-    decoded = unquote(doc_path)
-    if decoded in names:
-        return decoded
+    for name in (doc_path, unquote(doc_path)):
+        try:
+            return archive.getinfo(name).filename
+        except KeyError:
+            continue
     raise ValueError(f"EPUB spine document is missing from the archive: {doc_path}")
 
 

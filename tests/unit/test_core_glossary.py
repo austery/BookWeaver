@@ -386,6 +386,6 @@ def test_usable_terms_drops_incomplete_and_repeated_entries() -> None:
     assert usable_terms(entries) == [first, cpp, entries[-1]]
 
 
-def test_a_term_without_letters_selects_no_sentence() -> None:
+def test_a_term_of_joiners_alone_selects_no_sentence() -> None:
     assert select_sentences("--", ["A -- b."]) == ()
-    assert select_sentences("(sic)", ["He wrote (sic) there."]) == ("He wrote (sic) there.",)
+    assert select_sentences("→", ["A → b."]) == ("A → b.",)

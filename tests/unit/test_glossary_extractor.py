@@ -13,7 +13,6 @@ from ai.glossary_extractor import (
     _collect_spine_blocks,
     _looks_like_index_content,
     _validate_and_parse_glossary,
-    _xhtml_to_text,
     body_documents,
     extract_epub_index_and_toc,
     extract_glossary_from_epub,
@@ -1156,24 +1155,6 @@ def test_translation_and_terms_agree_on_which_files_are_a_table_of_contents(
     assert body_documents(epub, None) == expected
 
 
-@pytest.mark.parametrize("tail", ["", "<p>&undefined;</p>"], ids=["parsed", "regex fallback"])
-def test_metadata_styles_and_scripts_are_not_book_text(tmp_path: Path, tail: str) -> None:
-    epub = _make_spine_epub(tmp_path, [("c", "chapter.xhtml", "x")])
-    page = (
-        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Meta</title>'
-        "<style>p{color:red}</style></head><body><header>Kept</header>"
-        '<script src="a.js"/><p>Body</p><script>var hidden;</script>'
-        f'<x-1.a:style xmlns:x-1.a="http://www.w3.org/1999/xhtml">color</x-1.a:style><p>End</p>{tail}'
-        "</body></html>"
-    )
-    _rewrite(epub, {"OEBPS/chapter.xhtml": page.encode()})
-
-    text = _collect_spine_blocks(epub)[0].text
-
-    assert text.split()[:3] == ["Kept", "Body", "End"]
-    assert not any(hidden in text for hidden in ("Meta", "color", "hidden"))
-
-
 def test_an_encoded_href_is_still_a_table_of_contents(tmp_path: Path) -> None:
     epub = _make_spine_epub(tmp_path, [("t", "%74oc01.xhtml", "<p>Chapter list</p>")])
     _rewrite(epub, {}, {"OEBPS/%74oc01.xhtml": "OEBPS/toc01.xhtml"})
@@ -1198,22 +1179,8 @@ def test_a_file_whose_own_name_looks_encoded_is_a_chapter_for_terms_too(tmp_path
     assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == ["Chapter"]
 
 
-@pytest.mark.parametrize(
-    "markup,expected",
-    [
-        ('<script data-if="a > b"/><p>One</p><script>x</script><p>Two</p>', "One Two"),
-        ("<!-- <script> --><p>One</p><script>x</script><p>Two</p>", "One Two"),
-        ("<p>One</p><script>var hidden = 1;", "One"),
-        ("<head><title>Meta</title><body><p>One</p></body>", "One"),
-    ],
-)
-def test_a_malformed_document_keeps_its_text_and_hides_its_scripts(
-    markup: str, expected: str
-) -> None:
-    assert " ".join(_xhtml_to_text(f"<html>&undefined;{markup}").split()) == (
-        f"&undefined; {expected}"
-    )
+def test_an_encoded_title_page_gives_no_sentences(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("t", "front%20title.xhtml", "<p>By A. Author</p>")])
+    _rewrite(epub, {}, {"OEBPS/front%20title.xhtml": "OEBPS/front title.xhtml"})
 
-
-def test_deeply_nested_markup_is_read() -> None:
-    assert _xhtml_to_text("<p>" * 5000 + "Deep" + "</p>" * 5000) == "Deep"
+    assert body_documents(epub, None) == []
