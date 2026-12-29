@@ -1117,17 +1117,23 @@ def test_an_unreadable_document_is_skipped_and_named_once(
     assert len(skipped) == 1 and "OEBPS/bad.xhtml" in skipped[0]
 
 
+@pytest.mark.parametrize("problem", ["checksum", "encrypted"])
 def test_a_damaged_document_does_not_stop_term_extraction(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], problem: str
 ) -> None:
     epub = _make_spine_epub(
         tmp_path, [("bad", "bad.xhtml", "DAMAGED"), ("ok", "ok.xhtml", "<p>Fine</p>")]
     )
-    epub.write_bytes(epub.read_bytes().replace(b"DAMAGED", b"damaged"))  # breaks the checksum
+    data = bytearray(epub.read_bytes())
+    if problem == "checksum":
+        data = data.replace(b"DAMAGED", b"damaged")
+    else:  # bit 0 of the flags in the document's central directory entry
+        data[data.rindex(b"PK\x01\x02", 0, data.rindex(b"OEBPS/bad.xhtml")) + 8] |= 1
+    epub.write_bytes(data)
 
     assert body_documents(epub, None) == ["Fine"]
-    assert "bad.xhtml is damaged" in capsys.readouterr().out
-    with pytest.raises(ValueError, match="bad.xhtml is damaged"):
+    assert "bad.xhtml cannot be read" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="bad.xhtml cannot be read"):
         EpubSourceAdapter(epub).get_segments()
 
 
@@ -1154,7 +1160,7 @@ def test_metadata_styles_and_scripts_are_not_book_text(tmp_path: Path, tail: str
         '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Meta</title>'
         "<style>p{color:red}</style></head><body><header>Kept</header>"
         '<script src="a.js"/><p>Body</p><script>var hidden;</script>'
-        f'<x:style xmlns:x="http://www.w3.org/1999/xhtml">color</x:style><p>End</p>{tail}'
+        f'<x-1.a:style xmlns:x-1.a="http://www.w3.org/1999/xhtml">color</x-1.a:style><p>End</p>{tail}'
         "</body></html>"
     )
     _rewrite(epub, {"OEBPS/chapter.xhtml": page.encode()})
@@ -1171,3 +1177,11 @@ def test_an_encoded_href_is_still_a_table_of_contents(tmp_path: Path) -> None:
 
     assert body_documents(epub, None) == []
     assert EpubSourceAdapter(epub).get_segments() == []
+
+
+def test_a_name_that_is_encoded_twice_is_still_a_chapter(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "%2574oc01.xhtml", "<p>Chapter</p>")])
+    _rewrite(epub, {}, {"OEBPS/%2574oc01.xhtml": "OEBPS/%74oc01.xhtml"})
+
+    assert body_documents(epub, None) == ["Chapter"]
+    assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == ["Chapter"]

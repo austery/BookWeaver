@@ -150,7 +150,7 @@ def is_toc_filename(document_path: str | None) -> bool:
     """
     if not document_path:
         return False
-    stem = posixpath.basename(unquote(document_path)).lower().rsplit(".", 1)[0]
+    stem = posixpath.basename(document_path).lower().rsplit(".", 1)[0]
     return _TOC_FILENAME_PATTERN.search(stem) is not None
 
 
@@ -825,13 +825,14 @@ def _decode_xhtml(data: bytes, member: str) -> str:
 def read_document(archive: zipfile.ZipFile, path: str) -> tuple[str, str]:
     """(archive member, text) for a resolved package path; every reader of a book uses this.
 
-    Raises ValueError, naming the document, when it is missing, damaged or cannot be decoded.
+    Raises ValueError, naming the document, when it is missing, damaged, encrypted or in
+    an encoding that cannot be decoded.
     """
     member = _zip_member(path, set(archive.namelist()))
     try:
         data = archive.read(member)
-    except (zipfile.BadZipFile, zlib.error) as exc:
-        raise ValueError(f"EPUB document {member} is damaged: {exc}") from exc
+    except (zipfile.BadZipFile, zlib.error, RuntimeError) as exc:
+        raise ValueError(f"EPUB document {member} cannot be read: {exc}") from exc
     return member, _decode_xhtml(data, member)
 
 

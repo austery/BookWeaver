@@ -355,8 +355,7 @@ def test_the_usage_report_finds_the_forms_the_panel_judged() -> None:
         ("AAA (arrange, act) pattern", "The AAA pattern works.", True),
         ("C++", "Written in C++.", True),
         ("art", "The artist left.", False),
-        ("US", "He uses it.", False),
-        ("I", "It is here.", False),
+        ("PC", "Two PCs and an OS.", True),
     ],
 )
 def test_a_term_is_found_as_written_and_in_its_plain_form(

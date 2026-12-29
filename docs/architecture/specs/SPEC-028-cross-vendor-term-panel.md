@@ -71,7 +71,7 @@ All runs used the trimmed EPUB of chapters 1 and 2 with the full book's index an
 - Each candidate lists every proposal with its nominating vendor. Judges see vendors as anonymous letters; the letter order is fixed per run and recorded in the report.
 - Each candidate carries up to three body sentences that contain the term:
   - Excluded documents: the index document as found by the existing index detection in `ai/glossary_extractor.py`, the navigation document, and title pages.
-  - Match: the whole phrase as written, or without a parenthesised part and with words joined by spaces or hyphens; case-insensitive, optional plural ending for a term of three or more letters. `term-consistency.json` uses the same match (amendment 2026-12-29). If that finds nothing, every content word of four or more letters (as a stem) must occur in one sentence.
+  - Match: the whole phrase as written, or without a parenthesised part and with words joined by spaces or hyphens; case-insensitive, optional plural ending. `term-consistency.json` uses the same match (amendment 2026-12-29). If that finds nothing, every content word of four or more letters (as a stem) must occur in one sentence.
   - Order: different documents first, then book order. A sentence over 400 characters is clipped around the match.
   - A candidate with no match carries an empty list, and the judge prompt says what that means.
   - In the experiment, the phrase match found 91 of 107 terms and the stem fallback raised it to 104. The selection rules are versioned in the cache identity.

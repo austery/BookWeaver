@@ -12,17 +12,8 @@ _VALUE = [{"id": 1, "note": "[a]"}, {"id": 2}]
 _PRETTY = json.dumps(_VALUE, indent=1)
 
 
-@pytest.mark.parametrize(
-    "reply",
-    [
-        _PRETTY,
-        f"```json\n{_PRETTY}\n```",
-        f"Here are the votes:\n\n{_PRETTY}\n\nLet me know if more is needed.",
-        f"Votes: {json.dumps(_VALUE)}",
-        f"Here are the votes:\n```json\n{_PRETTY}\n```\nDone.",
-    ],
-)
-def test_the_value_is_read_with_or_without_fence_and_prose(reply: str) -> None:
+@pytest.mark.parametrize("reply", [_PRETTY, f"```json\n{_PRETTY}\n```", f"```\n{_PRETTY}```\n"])
+def test_the_value_is_read_with_or_without_a_fence(reply: str) -> None:
     assert parse_json_reply(reply) == _VALUE
 
 
@@ -31,22 +22,27 @@ def test_the_value_is_read_with_or_without_fence_and_prose(reply: str) -> None:
     [
         "No JSON here.",
         _PRETTY[:-1],  # cut off after the last item
-        f"Votes:\n{_PRETTY[:-1]}",
+        f"Here are the votes:\n{_PRETTY}",
+        f"{_PRETTY}\nLet me know if more is needed.",
         f"Draft:\n{_PRETTY}\nFinal:\n{_PRETTY}",
         f'{{"critical_terminology": []}}\nCorrected: {{"critical_terminology": {_PRETTY}}}',
-        f'{_PRETTY}\nCorrection: [{{"id":',
-        f'Votes: {{"votes":\n{_PRETTY}',
-        'Terms:\n"critical_terminology": [\n{"term": "Unity"}\n]}',  # lost its opening brace
+        f'{_PRETTY}, "note": "unfinished',
+        f"null\n{_PRETTY}",
+        '"votes":\n[],\n"notes": "incomp',
     ],
 )
-def test_a_cut_off_or_ambiguous_reply_is_refused(reply: str) -> None:
+def test_a_reply_with_anything_else_in_it_is_refused(reply: str) -> None:
     with pytest.raises(json.JSONDecodeError):
         parse_json_reply(reply)
 
 
-def test_nominations_and_votes_tolerate_the_same_preamble() -> None:
+def test_nominations_and_votes_are_read_by_the_same_rule() -> None:
     terms = {"critical_terminology": []}
     vote = {"id": 1, "keep": True, "translation": "统一", "enforce": "fixed"}
 
-    assert validate_model_output(f"Sure:\n{json.dumps(terms)}") == terms
-    assert parse_judge_reply(f"Sure:\n{json.dumps([vote])}", [1])[1].translation == "统一"
+    assert validate_model_output(f"```json\n{json.dumps(terms)}\n```") == terms
+    assert parse_judge_reply(f"```json\n{json.dumps([vote])}\n```", [1])[1].translation == "统一"
+    with pytest.raises(ValueError, match="not valid JSON"):
+        validate_model_output(f"Sure: {json.dumps(terms)}")
+    with pytest.raises(ValueError, match="not JSON"):
+        parse_judge_reply(f"Sure: {json.dumps([vote])}", [1])

@@ -15,6 +15,7 @@ import zipfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote
 from collections.abc import Callable, Iterator
 
 from ai.core.glossary import (
@@ -275,7 +276,7 @@ def _report_skipped(epub_path: Path, reason: str) -> None:
 _INVISIBLE_TAGS = {"head", "script", "style"}
 # A self-closing tag has no content to remove, so it must not match up to a later end tag.
 _INVISIBLE_ELEMENT_RE = re.compile(
-    r"<((?:\w+:)?(?:head|script|style))\b(?:[^>]*[^/>])?>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+    r"<((?:[\w.-]+:)?(?:head|script|style))\b(?:[^>]*[^/>])?>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
 )
 
 
@@ -560,7 +561,7 @@ def body_documents(epub_path: Path, index_href: str | None) -> list[str]:
             if (
                 item.href == index_href
                 or "nav" in item.properties.split()
-                or is_toc_filename(item.href)
+                or is_toc_filename(unquote(item.href))
                 or _TITLE_PAGE_HINT_RE.search(stem)
             ):
                 continue
@@ -800,7 +801,7 @@ def _collect_spine_blocks(epub_path: Path) -> list[TextBlock]:
         for idx, idref in enumerate(model.spine_itemrefs)
         if idref in model.manifest_items
         and idref != model.toc_item_id  # Skip nav/toc declared via spine@toc
-        and not is_toc_filename(model.manifest_items[idref].href)
+        and not is_toc_filename(unquote(model.manifest_items[idref].href))
     ]
 
     if not content_items:

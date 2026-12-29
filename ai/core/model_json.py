@@ -5,28 +5,13 @@ from __future__ import annotations
 import json
 import re
 
-_BRACKET = re.compile(r"[\[{\]}]")
-
 
 def parse_json_reply(raw: str) -> object:
-    """The one JSON value in a reply: bare, fenced, or with prose around it.
+    """The JSON value a reply consists of, with or without one markdown fence around it.
 
-    Prose is tolerated only when it has no brackets of its own. Any other bracket may be a
-    correction, a second answer or the rest of a cut-off one, and choosing between them
-    would be a guess, so the reply raises ``json.JSONDecodeError``.
+    Anything else beside the value raises ``json.JSONDecodeError``. Text around it can be a
+    correction, a second answer or the rest of a cut-off one, which cannot be told apart
+    from a harmless remark, so the reply is asked for again instead.
     """
     text = re.sub(r"^```(?:json)?\s*", "", raw.strip())
-    text = re.sub(r"\s*```$", "", text).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as whole_reply_error:
-        opening = _BRACKET.search(text)
-        if opening is None:
-            raise
-        try:
-            value, end = json.JSONDecoder().raw_decode(text, opening.start())
-        except json.JSONDecodeError:
-            raise whole_reply_error from None
-        if _BRACKET.search(text, end):
-            raise
-        return value
+    return json.loads(re.sub(r"\s*```$", "", text).strip())

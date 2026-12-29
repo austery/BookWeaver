@@ -87,19 +87,21 @@ def test_unknown_provenance_is_still_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    "field,value,reason",
     [
-        ("backend", "new-runtime"),
-        ("provider", "mystery"),
-        ("profile", "turbo"),
-        ("translated", " "),
+        ("backend", "new-runtime", "provenance"),
+        ("provider", "mystery", "provenance"),
+        ("profile", "turbo", "provenance"),
+        ("translated", " ", "empty"),
     ],
 )
-def test_a_record_load_would_refuse_is_never_saved(tmp_path: Path, field: str, value: str) -> None:
+def test_a_record_load_would_refuse_is_never_saved(
+    tmp_path: Path, field: str, value: str, reason: str
+) -> None:
     good = SegmentRecord("译文", "flash", "cli", "antigravity", "m", None, None)
     with CheckpointStore(tmp_path) as store:
         store.save(identity(), {"a": good})
-        with pytest.raises(CheckpointError, match="Invalid"):
+        with pytest.raises(CheckpointError, match=reason):
             store.save(identity(), {"a": good, "b": replace(good, **{field: value})})
         # The checkpoint from before the refused save still resumes.
         assert store.load(identity(), segment_ids={"a", "b"}) == {"a": good}
