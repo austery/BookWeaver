@@ -17,7 +17,8 @@ _PRETTY = json.dumps(_VALUE, indent=1)
     [
         _PRETTY,
         f"```json\n{_PRETTY}\n```",
-        f"Here are the votes:\n\n{_PRETTY}\n\nLet me know if [more] is needed.",
+        f"Here are the votes:\n\n{_PRETTY}\n\nLet me know if more is needed.",
+        f"Votes: {json.dumps(_VALUE)}",
         f"Here are the votes:\n```json\n{_PRETTY}\n```\nDone.",
     ],
 )
@@ -32,6 +33,9 @@ def test_the_value_is_read_with_or_without_fence_and_prose(reply: str) -> None:
         _PRETTY[:-1],  # cut off after the last item
         f"Votes:\n{_PRETTY[:-1]}",
         f"Draft:\n{_PRETTY}\nFinal:\n{_PRETTY}",
+        f'{{"critical_terminology": []}}\nCorrected: {{"critical_terminology": {_PRETTY}}}',
+        f'{_PRETTY}\nCorrection: [{{"id":',
+        f'Votes: {{"votes":\n{_PRETTY}',
         'Terms:\n"critical_terminology": [\n{"term": "Unity"}\n]}',  # lost its opening brace
     ],
 )

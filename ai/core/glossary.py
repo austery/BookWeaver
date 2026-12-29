@@ -120,14 +120,16 @@ def usable_terms(entries: Iterable[object]) -> list[dict[str, object]]:
 def term_pattern(term: str) -> re.Pattern[str]:
     """Where a term occurs in source text, for sentence selection and the usage report alike.
 
-    Case-insensitive, optional plural ending. The term matches as it is written, and also
+    Case-insensitive, optional plural ending from three letters up. The term matches as it is written, and also
     without its parenthesised part and with its words joined by spaces or hyphens.
     """
     written = [r"\s+".join(re.escape(word) for word in term.split())]
     words = [word for word in re.split(r"[\s/-]+", re.sub(r"\(.*?\)", "", term)) if word]
     if words:
         written.append(r"[\s-]+".join(re.escape(word) for word in words))
-    return re.compile(rf"(?<!\w)(?:{'|'.join(written)})(?:s|es)?(?!\w)", re.IGNORECASE)
+    # Without the length limit, "US" would match "uses" and "I" would match "is".
+    plural = "(?:s|es)?" if sum(char.isalpha() for char in term) >= 3 else ""
+    return re.compile(rf"(?<!\w)(?:{'|'.join(written)}){plural}(?!\w)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,7 @@ from ai.checkpoint_store import (
     CheckpointStore,
     SegmentRecord,
 )
-from ai.ports.model import CliRuntime, MeteredProvider
+from ai.ports.model import CliRuntime, ProviderName
 
 
 def identity() -> CheckpointIdentity:
@@ -87,13 +87,19 @@ def test_unknown_provenance_is_still_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "field,value", [("backend", "new-runtime"), ("provider", "mystery"), ("profile", "turbo")]
+    "field,value",
+    [
+        ("backend", "new-runtime"),
+        ("provider", "mystery"),
+        ("profile", "turbo"),
+        ("translated", " "),
+    ],
 )
 def test_a_record_load_would_refuse_is_never_saved(tmp_path: Path, field: str, value: str) -> None:
     good = SegmentRecord("译文", "flash", "cli", "antigravity", "m", None, None)
     with CheckpointStore(tmp_path) as store:
         store.save(identity(), {"a": good})
-        with pytest.raises(CheckpointError, match="provenance"):
+        with pytest.raises(CheckpointError, match="Invalid"):
             store.save(identity(), {"a": good, "b": replace(good, **{field: value})})
         # The checkpoint from before the refused save still resumes.
         assert store.load(identity(), segment_ids={"a", "b"}) == {"a": good}
@@ -101,7 +107,7 @@ def test_a_record_load_would_refuse_is_never_saved(tmp_path: Path, field: str, v
 
 def test_the_checkpoint_accepts_every_runtime_and_provider_the_ports_name() -> None:
     assert {*get_args(CliRuntime), "any_llm"} <= set(_KNOWN_BACKENDS)
-    assert {"cli", *get_args(MeteredProvider)} <= set(_KNOWN_PROVIDERS)
+    assert set(get_args(ProviderName)) <= set(_KNOWN_PROVIDERS)
 
 
 def test_a_checkpoint_planned_with_other_framing_overhead_needs_force(tmp_path: Path) -> None:
@@ -208,8 +214,10 @@ def test_blank_restored_translation_is_rejected(tmp_path: Path) -> None:
     with CheckpointStore(tmp_path) as store:
         store.save(
             identity(),
-            {"a": SegmentRecord(" ", "flash", "cli", "antigravity", "model", "low", None)},
+            {"a": SegmentRecord("译文", "flash", "cli", "antigravity", "model", "low", None)},
         )
+        path = tmp_path / "checkpoint.json"
+        path.write_text(path.read_text(encoding="utf-8").replace("译文", " "), encoding="utf-8")
         with pytest.raises(CheckpointError, match="empty"):
             store.load(identity(), segment_ids={"a"})
 

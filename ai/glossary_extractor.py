@@ -275,7 +275,7 @@ def _report_skipped(epub_path: Path, reason: str) -> None:
 _INVISIBLE_TAGS = {"head", "script", "style"}
 # A self-closing tag has no content to remove, so it must not match up to a later end tag.
 _INVISIBLE_ELEMENT_RE = re.compile(
-    r"<(head|script|style)\b(?:[^>]*[^/>])?>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+    r"<((?:\w+:)?(?:head|script|style))\b(?:[^>]*[^/>])?>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
 )
 
 

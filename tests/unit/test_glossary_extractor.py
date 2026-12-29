@@ -1117,6 +1117,20 @@ def test_an_unreadable_document_is_skipped_and_named_once(
     assert len(skipped) == 1 and "OEBPS/bad.xhtml" in skipped[0]
 
 
+def test_a_damaged_document_does_not_stop_term_extraction(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    epub = _make_spine_epub(
+        tmp_path, [("bad", "bad.xhtml", "DAMAGED"), ("ok", "ok.xhtml", "<p>Fine</p>")]
+    )
+    epub.write_bytes(epub.read_bytes().replace(b"DAMAGED", b"damaged"))  # breaks the checksum
+
+    assert body_documents(epub, None) == ["Fine"]
+    assert "bad.xhtml is damaged" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="bad.xhtml is damaged"):
+        EpubSourceAdapter(epub).get_segments()
+
+
 def test_translation_and_terms_agree_on_which_files_are_a_table_of_contents(
     tmp_path: Path,
 ) -> None:
@@ -1140,7 +1154,8 @@ def test_metadata_styles_and_scripts_are_not_book_text(tmp_path: Path, tail: str
         '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Meta</title>'
         "<style>p{color:red}</style></head><body><header>Kept</header>"
         '<script src="a.js"/><p>Body</p><script>var hidden;</script>'
-        f"<p>End</p>{tail}</body></html>"
+        f'<x:style xmlns:x="http://www.w3.org/1999/xhtml">color</x:style><p>End</p>{tail}'
+        "</body></html>"
     )
     _rewrite(epub, {"OEBPS/chapter.xhtml": page.encode()})
 
@@ -1148,3 +1163,11 @@ def test_metadata_styles_and_scripts_are_not_book_text(tmp_path: Path, tail: str
 
     assert text.split()[:3] == ["Kept", "Body", "End"]
     assert not any(hidden in text for hidden in ("Meta", "color", "hidden"))
+
+
+def test_an_encoded_href_is_still_a_table_of_contents(tmp_path: Path) -> None:
+    epub = _make_spine_epub(tmp_path, [("t", "%74oc01.xhtml", "<p>Chapter list</p>")])
+    _rewrite(epub, {}, {"OEBPS/%74oc01.xhtml": "OEBPS/toc01.xhtml"})
+
+    assert body_documents(epub, None) == []
+    assert EpubSourceAdapter(epub).get_segments() == []

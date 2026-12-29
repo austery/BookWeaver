@@ -10,6 +10,7 @@ import tempfile
 import posixpath
 import re
 import zipfile
+import zlib
 from html.entities import html5 as _HTML5_ENTITIES
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
@@ -149,7 +150,7 @@ def is_toc_filename(document_path: str | None) -> bool:
     """
     if not document_path:
         return False
-    stem = posixpath.basename(document_path).lower().rsplit(".", 1)[0]
+    stem = posixpath.basename(unquote(document_path)).lower().rsplit(".", 1)[0]
     return _TOC_FILENAME_PATTERN.search(stem) is not None
 
 
@@ -824,10 +825,14 @@ def _decode_xhtml(data: bytes, member: str) -> str:
 def read_document(archive: zipfile.ZipFile, path: str) -> tuple[str, str]:
     """(archive member, text) for a resolved package path; every reader of a book uses this.
 
-    Raises ValueError, naming the document, when it is missing or cannot be decoded.
+    Raises ValueError, naming the document, when it is missing, damaged or cannot be decoded.
     """
     member = _zip_member(path, set(archive.namelist()))
-    return member, _decode_xhtml(archive.read(member), member)
+    try:
+        data = archive.read(member)
+    except (zipfile.BadZipFile, zlib.error) as exc:
+        raise ValueError(f"EPUB document {member} is damaged: {exc}") from exc
+    return member, _decode_xhtml(data, member)
 
 
 def _is_bibliography_body(body: ET.Element) -> bool:

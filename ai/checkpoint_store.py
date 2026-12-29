@@ -124,9 +124,11 @@ def _optional_text(data: dict[str, object], key: str) -> str | None:
     return None if data[key] is None else _text(data, key)
 
 
-def _check_provenance(record: SegmentRecord) -> None:
+def _check_record(record: SegmentRecord) -> None:
     """Applied on load and on save: a record that load would refuse must never be stored,
     because one of them makes the whole checkpoint unreadable, even with force."""
+    if not record.translated.strip():
+        raise CheckpointError("Invalid empty checkpoint translation")
     if (
         record.profile not in ("flash", "pro")
         or record.provider not in _KNOWN_PROVIDERS
@@ -259,9 +261,7 @@ class CheckpointStore:
                 else None,
             )
             record = records[segment_id]
-            if not record.translated.strip():
-                raise CheckpointError("Invalid empty checkpoint translation")
-            _check_provenance(record)
+            _check_record(record)
         if type(data.get("translated_segment_count")) is not int or data.get(
             "translated_segment_count"
         ) != len(records):
@@ -352,7 +352,7 @@ class CheckpointStore:
     ) -> None:
         self._require_lock()
         for record in segments.values():
-            _check_provenance(record)
+            _check_record(record)
         started = time.monotonic()
         usage_by_run = dict(self._usage_by_run)
         if usage is not None:
