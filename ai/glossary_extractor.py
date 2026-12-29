@@ -308,9 +308,6 @@ class _VisibleTextParser(HTMLParser):
         elif name == "body":  # ends a head that was never closed
             self._hidden_by = None
 
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        """A self-closing tag hides nothing."""
-
     def handle_endtag(self, tag: str) -> None:
         if tag == self._hidden_by:
             self._hidden_by = None
