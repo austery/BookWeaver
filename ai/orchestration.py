@@ -64,7 +64,7 @@ from ai.term_extraction import (
 )
 from ai.ports.source import IBookSource
 
-from ai.adapters.providers._delimiter import SEPARATOR_OVERHEAD
+from ai.adapters.providers._delimiter import PROTOCOL_SEGMENT_TAGS, segment_overhead
 from ai.adapters.sources.epub_adapter import EpubSourceAdapter
 from ai.core.engine import EngineConfig, TranslationEngine
 from ai.core.glossary import GlossaryManager, TermUsage, measure_term_usage
@@ -230,7 +230,7 @@ class TranslationOrchestrator:
             batch_segments = resilience.get("max_batch_segments", 200)
         if batch_segments is not None and (type(batch_segments) is not int or batch_segments <= 0):
             raise ValueError("max_batch_segments must be a positive integer")
-        bounds = BatchBounds(batch_chars, batch_segments, SEPARATOR_OVERHEAD)
+        bounds = BatchBounds(batch_chars, batch_segments, segment_overhead(PROTOCOL_SEGMENT_TAGS))
         content_signature = compute_content_signature(input_file)
         book = BookFingerprint(
             content_signature, compute_input_signature(input_file), frozenset(segment_ids)

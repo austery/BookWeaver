@@ -99,7 +99,7 @@ From `ai/local_api.py`: `_done_segments` calls `checkpoint_progress` instead of 
 | `input_format` | `"epub"` |
 | `segmenter_signature` | `_ACTIVE_EPUB_SEGMENTER_SIGNATURE` = `epub-leaf-block-v4-source-only-bibliography` |
 | `protocol` | `"segment_tags"` |
-| `separator_overhead` | `6` (`SEPARATOR_OVERHEAD`) |
+| `separator_overhead` | `30` (`segment_overhead("segment_tags")`; `6`, the `%%` separator, until 2026-12-29) |
 | Batch defaults | 60,000 characters (Pro and Flash), 200 segments, and the configuration keys that override them |
 | `system_prompt_hash` | SHA-256 of the rendered prompt, set after the glossary is chosen |
 | Checkpoint directory | `--checkpoint-dir`, else `<output dir>/.bookweaver_checkpoints/epub/<book stem>` |

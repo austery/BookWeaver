@@ -79,7 +79,7 @@ change that adds, modifies or deletes anything under these paths has
     `ResumeSession.__init__` (`ai/resume.py`): `batch_chars` (from
     `resolve_default_batch_chars`, `resolve_positive_int_config` and
     `DEFAULT_BATCH_CHARS_*_EPUB` in `ai/identity.py`),
-    `SEPARATOR_OVERHEAD` (derived from `_BATCH_SEPARATOR` in
+    `segment_overhead` (derived from the framing strings in
     `ai/adapters/providers/_delimiter.py`), `max_batch_segments`, and
     `"segment_tags"`. Also `ai/core/batcher.py`.
   - The `profile` and `effort` values that `ai/model_profiles.py` resolves.
@@ -204,7 +204,7 @@ Trunk.
 
 | Path | Trunk | Branch and Leaf |
 | --- | --- | --- |
-| `ai/adapters/providers/_delimiter.py` | Protocol names, separators, `SEPARATOR_OVERHEAD`, tag patterns, `join_segments`, `_strip_fenced_wrapper`, `split_response` and `augment_prompt_for_batch`. | **Branch:** Fail-fast checks in `_validate_protocol` and wording that preserves the failure. |
+| `ai/adapters/providers/_delimiter.py` | Protocol names, separators, `SEPARATOR_OVERHEAD`, `segment_overhead`, tag patterns, `join_segments`, `_strip_fenced_wrapper`, `split_response` and `augment_prompt_for_batch`. | **Branch:** Fail-fast checks in `_validate_protocol` and wording that preserves the failure. |
 | `ai/adapters/providers/antigravity_provider.py` | `_failure` and `_interpret` set the response and diagnostic boundary. `_AntigravitySpec.child_environment`, `is_seeded`, `invocation` and provider setup set the inherited environment, certification, model, prompt delivery and deadlines. | **Branch:** Roster parsing that can only fail before work, model-list display, wrapper plumbing and the version and roster reads in `_execute` with the same diagnostic boundary. |
 | `ai/adapters/providers/claude_code_provider.py` | `_DROPPED_VARIABLES`, `_DROPPED_PREFIXES`, `_KEPT_VARIABLES`, `_SYSTEM_PROMPT`, `_ClaudeCodeSpec.child_environment`, `check_login`, `interpret`, `is_seeded`, `invocation` and provider setup. These govern environment filtering, subscription login, child isolation, request and reply handling, and certification. | **Branch:** No-op roster support and sign-in or truncation wording with the same error type and source fields. |
 | `ai/adapters/providers/codex_provider.py` | `_DROPPED_VARIABLES`, `_INSTRUCTIONS`, `default_codex_home`, `_turn_failure`, `_CodexSpec.child_environment`, `check_login`, `interpret`, `is_seeded`, `invocation` and provider setup. These govern environment filtering, subscription login, private `CODEX_HOME`, request and reply handling, and certification. | **Branch:** `parse_roster` where it can only refuse a model before work, and `_sign_in` wording. |

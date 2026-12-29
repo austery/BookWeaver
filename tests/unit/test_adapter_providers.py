@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import pytest
 
+from ai.core.batcher import TextBatcher
 from ai.adapters.providers._delimiter import (
     PROTOCOL_SEGMENT_TAGS,
     SEPARATOR_OVERHEAD,
+    segment_overhead,
     augment_prompt_for_batch,
     join_segments,
     split_response,
@@ -154,3 +156,14 @@ class TestAugmentPrompt:
 class TestSeparatorOverhead:
     def test_is_six(self) -> None:
         assert SEPARATOR_OVERHEAD == 6
+
+
+def test_planned_batches_fit_the_limit_once_framed() -> None:
+    segments = ["x" * 295] * 1000
+    overhead = segment_overhead("segment_tags")
+
+    batches = TextBatcher(60_000, overhead).plan_batches(segments)
+
+    longest = max(len(join_segments(batch, protocol="segment_tags")) for batch in batches)
+    assert 59_000 < longest <= 60_000 + overhead
+    assert segment_overhead("delimiter") == SEPARATOR_OVERHEAD

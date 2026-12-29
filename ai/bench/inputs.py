@@ -11,7 +11,7 @@ from typing import Any
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from ai.adapters.providers._delimiter import SEPARATOR_OVERHEAD
+from ai.adapters.providers._delimiter import PROTOCOL_SEGMENT_TAGS, segment_overhead
 from ai.adapters.sources.epub_adapter import EpubSourceAdapter
 from ai.core.batcher import TextBatcher
 from ai.core.engine import EngineConfig
@@ -157,7 +157,7 @@ def engine_config(prompt: str, design: str) -> EngineConfig:
         raise ValueError("The plan's design is unavailable in this checkout")
     return EngineConfig(
         system_prompt=prompt,
-        separator_overhead=SEPARATOR_OVERHEAD,
+        separator_overhead=segment_overhead(PROTOCOL_SEGMENT_TAGS),
         max_batch_segments=limits[design],
     )
 
