@@ -1115,6 +1115,8 @@ def test_an_unreadable_document_is_skipped_and_named_once(
 
     skipped = [line for line in capsys.readouterr().out.splitlines() if "Skipped" in line]
     assert len(skipped) == 1 and "OEBPS/bad.xhtml" in skipped[0]
+    extract_epub_index_and_toc(epub)
+    assert "OEBPS/bad.xhtml" in capsys.readouterr().out, "a second extraction names it again"
 
 
 @pytest.mark.parametrize("problem", ["checksum", "encrypted", "compression"])

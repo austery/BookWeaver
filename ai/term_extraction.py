@@ -11,9 +11,10 @@ model or the panel for the audit before it constructs any provider:
 2. ``extract_glossary`` runs a planned extraction with a provider the caller constructed;
    ``ai.term_panel.run_panel`` runs a planned panel.
 
-Rules kept exactly as before this module existed:
+Rules:
 
-- The cache key and file name (``glossary_cache_path``) are unchanged; they feed the prompt hash.
+- The cache file name (``glossary_cache_path``) carries ``EXTRACTOR_VERSION``, so a rule change
+  extracts again; the terms feed the prompt hash.
 - A cached glossary is reused only when the run keeps a resume store. A run without resume
   extracts again and overwrites the cached file, so a later resume of an older checkpoint made
   with other terms can stop on a prompt mismatch.

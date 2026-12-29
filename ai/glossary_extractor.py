@@ -269,7 +269,7 @@ def _read(archive: zipfile.ZipFile, epub_path: Path, path: str) -> str:
 
 @lru_cache(maxsize=None)
 def _report_skipped(epub_path: Path, reason: str) -> None:
-    """Printed once per document: the detection passes read the same documents again."""
+    """Printed once per extraction: the detection passes read the same documents again."""
     print(f"[glossary] Skipped a document in {epub_path.name}: {reason}", flush=True)
 
 
@@ -418,6 +418,7 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
     Returns:
         The index and TOC text (either may be empty) and the index document's href.
     """
+    _report_skipped.cache_clear()  # a new extraction names its skipped documents again
     model = load_epub_package(epub_path)
     toc_text = ""
 

@@ -96,14 +96,24 @@ def is_usable_term(entry: object) -> bool:
     )
 
 
+def _tells_terms_apart(char: str) -> bool:
+    return (
+        char.isalnum()
+        or char.isspace()
+        or char in "#^"
+        or unicodedata.category(char) in {"Sm", "Mn", "Mc", "Me"}
+    )
+
+
 def term_identity(term: str) -> str:
     """The key under which two entries are the same term (SPEC-028 §3.3).
 
-    Lower case, hyphens as spaces, punctuation and a leading article removed. ``+`` and ``#``
-    stay, so C, C++ and C# differ. A term of punctuation alone is its own key.
+    Lower case, hyphens as spaces, punctuation and a leading article removed. ``#``, ``^``, math
+    signs and combining marks stay, so C, C++ and C# differ, and so do O(n) and O(√n). A term
+    of punctuation alone is its own key.
     """
     composed = unicodedata.normalize("NFC", term).lower().replace("-", " ")
-    cleaned = re.sub(r"[^\w\s+#]|_", "", composed)
+    cleaned = "".join(char for char in composed if _tells_terms_apart(char))
     key = _LEADING_ARTICLE.sub("", " ".join(cleaned.split()))
     return key or term.strip().lower()
 

@@ -67,7 +67,7 @@ All runs used the trimmed EPUB of chapters 1 and 2 with the full book's index an
 ### 3.3 Candidates and sentences
 
 - Candidates are the union of all nominations. Never an intersection: a term only one vendor found can still be central.
-- Key: the English term in lower case, hyphens as spaces, punctuation removed, and a leading "the", "a" or "an" removed. `+`, `#` and letters of any script stay, so C, C++ and C# are three terms (amendment 2026-12-29); a term of punctuation alone is its own key. Single-model extraction uses the same key. Entries that still differ but mean the same (Ortega y Gasset and Ortega y Gasset, Jose) are left to judges through `duplicate_of`.
+- Key: the English term in lower case, hyphens as spaces, punctuation removed, and a leading "the", "a" or "an" removed. `#`, `^`, math signs such as `+` and `<`, and letters of any script with their combining marks stay, so C, C++ and C# are three terms, and O(n) and O(√n) are two (amendment 2026-12-29); a term of punctuation alone is its own key. Single-model extraction uses the same key. Entries that still differ but mean the same (Ortega y Gasset and Ortega y Gasset, Jose) are left to judges through `duplicate_of`.
 - Each candidate lists every proposal with its nominating vendor. Judges see vendors as anonymous letters; the letter order is fixed per run and recorded in the report.
 - Each candidate carries up to three body sentences that contain the term:
   - Excluded documents: the index document as found by the existing index detection in `ai/glossary_extractor.py`, the navigation document, and title pages.

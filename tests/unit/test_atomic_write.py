@@ -50,3 +50,9 @@ def test_the_file_is_synced_before_and_its_folder_after_the_replacement(
     atomic_write(tmp_path / "run.json", "{}")
 
     assert steps == ["sync file", "replace", "sync folder"]
+
+
+def test_a_name_near_the_length_limit_can_be_written(tmp_path: Path) -> None:
+    for target in (tmp_path / ("a" * 250 + ".json"), tmp_path / ("书" * 80 + ".json")):
+        atomic_write(target, "{}")
+        assert target.read_text() == "{}"

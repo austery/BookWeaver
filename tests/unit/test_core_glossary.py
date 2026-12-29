@@ -366,6 +366,7 @@ def test_a_term_is_found_as_written_and_in_its_plain_form(
 
 def test_term_identity_keeps_what_tells_terms_apart() -> None:
     different = ["C", "C++", "C#", "λόγος", "ψυχή", "Café", "Cafe", "→", "†"]
+    different += ["O(n)", "O(√n)", "O(2n)", "O(2^n)", "x < y", "x > y", "दिन", "दीन"]
     assert len({term_identity(term) for term in different}) == len(different)
     assert term_identity("The God-man,") == term_identity("god man") == "god man"
     assert term_identity("Cafe\u0301") == term_identity("Café")
