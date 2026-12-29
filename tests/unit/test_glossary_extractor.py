@@ -996,3 +996,74 @@ def test_an_unknown_extraction_mode_fails_before_any_model_call(tmp_path: Path) 
             tmp_path / "missing.epub", tmp_path / "out.json", calls.append, mode="legacy"
         )
     assert calls == []
+
+
+def test_extraction_cache_keeps_only_usable_terms(tmp_path: Path) -> None:
+    """Bad model output must not become a cache that every resume reuses (audit A9)."""
+    epub = _make_minimal_epub(tmp_path, index_content="Connascence, 42", toc_content="Chapter 1")
+    output_path = tmp_path / "glossary.json"
+    reply = json.dumps(
+        {
+            "critical_terminology": [
+                {"term": "Connascence", "suggested_translation": "共生性"},
+                {"term": "connascence", "suggested_translation": "关联性"},
+                {"term": "Coupling", "suggested_translation": ""},
+                {"term": "", "suggested_translation": "空"},
+                "raw term string",
+            ]
+        }
+    )
+    extract_glossary_from_epub(
+        epub_path=epub, output_path=output_path, translate_fn=lambda _: reply, max_terms=20
+    )
+    data = json.loads(output_path.read_text(encoding="utf-8"))
+    assert data["critical_terminology"] == [
+        {"term": "Connascence", "suggested_translation": "共生性"}
+    ]
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_extraction_rejects_non_list_terms_without_writing(tmp_path: Path) -> None:
+    epub = _make_minimal_epub(tmp_path, index_content="Connascence, 42", toc_content="Chapter 1")
+    output_path = tmp_path / "glossary.json"
+    with pytest.raises(ValueError, match="must be a list"):
+        extract_glossary_from_epub(
+            epub_path=epub,
+            output_path=output_path,
+            translate_fn=lambda _: '{"critical_terminology": "abc"}',
+            max_terms=20,
+        )
+    assert not output_path.exists()
+
+
+def test_broken_glossary_cache_is_not_usable(tmp_path: Path) -> None:
+    from ai.glossary_extractor import is_usable_glossary
+
+    cache = tmp_path / "cache.json"
+    cache.write_text('{"critical_terminology": [{"term": "A"', encoding="utf-8")
+    assert not is_usable_glossary(cache)
+    cache.write_text('{"critical_terminology": "abc"}', encoding="utf-8")
+    assert not is_usable_glossary(cache)
+    cache.write_text('{"critical_terminology": []}', encoding="utf-8")
+    assert is_usable_glossary(cache)
+
+
+def test_full_index_extraction_is_not_cut_to_max_terms(tmp_path: Path) -> None:
+    """--full-index asks for every top-level entry (audit B14)."""
+    epub = _make_minimal_epub(tmp_path, index_content="Connascence, 42", toc_content="Chapter 1")
+    output_path = tmp_path / "glossary.json"
+    reply = json.dumps(
+        {
+            "critical_terminology": [
+                {"term": f"Term{i}", "suggested_translation": f"术语{i}"} for i in range(5)
+            ]
+        }
+    )
+    extract_glossary_from_epub(
+        epub_path=epub,
+        output_path=output_path,
+        translate_fn=lambda _: reply,
+        max_terms=2,
+        full_index=True,
+    )
+    assert len(json.loads(output_path.read_text(encoding="utf-8"))["critical_terminology"]) == 5

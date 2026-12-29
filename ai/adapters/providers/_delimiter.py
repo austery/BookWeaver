@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 
 from ai.ports.provider import TranslationError
+from ai.shared.output_checks import has_format_leakage
 
 _SEGMENT_DELIMITER = "%%"
 _BATCH_SEPARATOR = f"\n\n{_SEGMENT_DELIMITER}\n\n"
@@ -22,6 +23,7 @@ _TAGGED_SEGMENT_PATTERN = re.compile(
     r"<segment\s+id\s*=\s*['\"](?P<id>\d+)['\"]\s*>(?P<body>.*?)</segment>",
     re.IGNORECASE | re.DOTALL,
 )
+_SEGMENT_TAG_PATTERN = re.compile(r"</?segment\b", re.IGNORECASE)
 _FENCED_WRAPPER_PATTERN = re.compile(
     r"^\s*```[a-zA-Z0-9_-]*\s*\n(?P<body>.*)\n```\s*$",
     re.DOTALL,
@@ -67,6 +69,26 @@ def _strip_fenced_wrapper(text: str) -> str:
     return match.group("body").strip()
 
 
+def _single_segment(normalized: str, source: str = "") -> str:
+    """Validate a one-segment reply, which carries no framing to check.
+
+    The engine's split retry ends at single segments, which is exactly when the model
+    is already misbehaving, so a fenced reply or a lone ``<segment id="1">`` wrapper is
+    unwrapped, and leftover fences, tags or runtime artifacts are rejected instead of
+    being written to the checkpoint as translation.
+    """
+    text = _strip_fenced_wrapper(normalized)
+    match = _TAGGED_SEGMENT_PATTERN.fullmatch(text)
+    if match is not None and match.group("id") == "1":
+        text = match.group("body").strip()
+    if not text:
+        raise TranslationError("provider returned empty translation")
+    leaked = has_format_leakage(text) and not has_format_leakage(source)
+    if leaked or (_SEGMENT_TAG_PATTERN.search(text) and not _SEGMENT_TAG_PATTERN.search(source)):
+        raise TranslationError("single segment parse failure: format leakage in output")
+    return text
+
+
 def join_segments(
     segments: list[str],
     *,
@@ -96,8 +118,12 @@ def split_response(
     expected_count: int,
     *,
     protocol: str = PROTOCOL_DELIMITER,
+    sources: list[str] | None = None,
 ) -> list[str]:
     """Split a batch translation response back into segments.
+
+    *sources* (the untranslated segments) lets the one-segment check tell format
+    leakage from a fence or ``file://`` that the book itself contains.
 
     Uses two parsing strategies:
     1. ``delimiter``: exact/flexible ``%%`` split
@@ -112,9 +138,8 @@ def split_response(
 
     normalized = output.strip()
     if expected_count == 1:
-        if not normalized:
-            raise TranslationError("provider returned empty translation")
-        return [normalized]
+        source = sources[0] if sources else ""
+        return [_single_segment(normalized, source)]
 
     if mode == PROTOCOL_SEGMENT_TAGS:
         parsed = _strip_fenced_wrapper(normalized)

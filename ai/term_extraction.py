@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from ai.glossary_extractor import extract_glossary_from_epub
+from ai.glossary_extractor import extract_glossary_from_epub, is_usable_glossary
 from ai.model_profiles import resolve_profile
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import ITranslationProvider
@@ -197,7 +197,8 @@ def plan_glossary(
         effort=selection.effort,
     )
     # Cache identity includes the input and extraction request, not the output basename.
-    reused = may_reuse and cache.exists()
+    # A cache that no longer loads (truncated write, bad model output) is extracted again.
+    reused = may_reuse and cache.exists() and is_usable_glossary(cache)
     return GlossaryPlan(cache, ExtractionPlan(selection, mode, term_limit, cache, reused))
 
 

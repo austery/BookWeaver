@@ -140,6 +140,23 @@ def test_output_cap_stop_is_truncation_not_translation(endpoint: _FakeAnthropic)
     assert (usage[0].state, usage[0].output_tokens) == ("truncated", 42)
 
 
+@pytest.mark.parametrize("stop_reason", ["refusal", None])
+def test_filtered_or_unfinished_stream_is_not_a_translation(
+    endpoint: _FakeAnthropic, stop_reason: str | None
+) -> None:
+    """A refusal maps to content_filter; a missing stop reason means the stream ended early.
+
+    Either way the streamed text may be partial, so it must never be returned as segments.
+    """
+    endpoint.stop_reason = stop_reason
+    usage: list[RequestUsage] = []
+
+    with pytest.raises(ProviderUnavailableError, match="did not finish normally"):
+        _provider(endpoint, usage).translate_batch(SOURCE, system_prompt="Translate")
+    assert len(endpoint.requests) == 1
+    assert usage[0].state == "truncated"
+
+
 @pytest.mark.parametrize(
     "status,error",
     [

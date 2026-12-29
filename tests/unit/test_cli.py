@@ -918,3 +918,34 @@ def test_extraction_model_flag_refuses_other_values(capsys: pytest.CaptureFixtur
     with pytest.raises(SystemExit):
         entry_module.main(["book.epub", "--output", "o.epub", "--extraction-model", "argon"])
     assert "--extraction-model" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError("Input path does not exist: book.epub"),
+        "quota",
+        "checkpoint",
+    ],
+)
+def test_user_errors_exit_with_a_message_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: object
+) -> None:
+    """Audit B7: the local API's log tail should show the reason, not stack frames."""
+    from ai.checkpoint_store import CheckpointMismatchError
+    from ai.ports.provider import ProviderQuotaError
+
+    raised = {
+        "quota": ProviderQuotaError("Antigravity quota exhausted"),
+        "checkpoint": CheckpointMismatchError("Checkpoint mismatch: model"),
+    }.get(error, error)  # type: ignore[call-overload]
+
+    def fail(source: object, output: object, options: object) -> None:
+        raise raised
+
+    monkeypatch.setattr(cli_module, "translate_epub", fail)
+    with pytest.raises(SystemExit) as exited:
+        entry_module.main(["book.epub", "--output", "translated.epub"])
+    assert exited.value.code == 1
+    err = capsys.readouterr().err
+    assert str(raised) in err and "Traceback" not in err

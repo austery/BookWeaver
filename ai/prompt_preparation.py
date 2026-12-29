@@ -125,6 +125,14 @@ class PromptPreparation:
                 )
         return cls(_get_language_name(output_lang), custom_prompt, immersive, template_text)
 
+    def require_glossary_placeholder(self) -> None:
+        """Refuse a custom template that would silently drop the glossary (audit B5)."""
+        if self.template_text is not None and "{GLOSSARY_BLOCK}" not in self.template_text:
+            raise ValueError(
+                "The prompt template has no {GLOSSARY_BLOCK} placeholder, so the glossary "
+                "would be dropped; add the placeholder or run without a glossary"
+            )
+
     def render(
         self, glossary_path: Path | None, *, min_priority: str | None = None
     ) -> EffectivePrompt:
@@ -139,6 +147,8 @@ class PromptPreparation:
                 immersive=self.immersive,
             )
         else:
+            if glossary_block:
+                self.require_glossary_placeholder()
             text = (
                 self.template_text.replace("{TARGET_LANGUAGE}", self.language)
                 .replace("{GLOSSARY_BLOCK}", glossary_block or "")

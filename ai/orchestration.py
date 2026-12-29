@@ -19,7 +19,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from contextlib import ExitStack
 from types import TracebackType
-from ai.checkpoint_store import FileSystemCheckpointStoreFactory, ICheckpointStoreFactory
+from ai.checkpoint_store import (
+    CheckpointError as CheckpointError,  # re-exported for ai.cli (tach)
+    FileSystemCheckpointStoreFactory,
+    ICheckpointStoreFactory,
+)
 from ai.identity import (
     ACTIVE_EPUB_SEGMENTER_SIGNATURE,
     compute_content_signature,
@@ -169,7 +173,10 @@ class TranslationOrchestrator:
             raise FileNotFoundError(f"Input path does not exist: {input_path}")
         if input_format != "epub" or not input_file.is_file():
             raise ValueError(EPUB_ONLY_MESSAGE)
-        if input_file == output_file:
+        if input_file == output_file or (
+            output_file.exists() and os.path.samefile(input_file, output_file)
+        ):
+            # samefile also catches Book.epub vs book.epub on a case-insensitive volume.
             raise ValueError("Output must not overwrite the source publication")
         model = (
             resolve_preset(options.model.preset)
@@ -192,6 +199,9 @@ class TranslationOrchestrator:
             custom_prompt=options.spec.custom_prompt,
             immersive=True,
         )
+        if options.glossary.path or options.glossary.extract or options.glossary.term_panel:
+            # Before any extraction call is spent on terms the prompt would not carry.
+            prompt_preparation.require_glossary_placeholder()
         resilience_config = config.get("epub_resilience", {})
         resilience = resilience_config if isinstance(resilience_config, dict) else {}
         split_depth = resilience.get("max_split_depth", 10)

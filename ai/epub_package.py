@@ -9,6 +9,7 @@ import tempfile
 import posixpath
 import re
 import zipfile
+from html.entities import html5 as _HTML5_ENTITIES
 import xml.etree.ElementTree as ET
 
 _CONTAINER_NS = {"container": "urn:oasis:names:tc:opendocument:xmlns:container"}
@@ -82,7 +83,11 @@ _STRUCTURAL_CONTAINER_TAGS = {
 _EMPHASIS_TAGS = {"b", "strong"}
 _EMPHASIS_CLASS_HINTS = ("bold",)
 _MAX_HEADING_LIKE_DIV_TEXT_LEN = 120
-_TOC_DOC_HINTS = ("toc", "contents")
+_TOC_DOC_HINTS = ("toc", "contents", "tableofcontents")
+# Characters outside the XML 1.0 Char production; model output can contain them, and one
+# would make the patched chapter unparseable while the EPUB still saves.
+_XML_INVALID_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]")
+_TOC_FILENAME_PATTERN = re.compile(rf"(?<![a-z])(?:{'|'.join(_TOC_DOC_HINTS)})(?![a-z])")
 _TOC_ROLE_HINTS = ("doc-toc",)
 _STYLE_ELEMENT_ID = "bookweaver-bilingual-style"
 _TRANSLATION_CLASS = "bw-translation"
@@ -135,10 +140,15 @@ def _qualified_tag(local_tag: str, namespace: str | None) -> str:
 
 
 def _has_toc_filename_hint(document_path: str | None) -> bool:
+    """Match ``toc`` or ``contents`` as a whole word of the file name.
+
+    Letters must not touch the hint, so ``toc01.xhtml`` and ``book_contents.html``
+    match while ``stockholm.xhtml``, ``protocol.xhtml`` and ``discontents.xhtml`` do not.
+    """
     if not document_path:
         return False
-    lowered = posixpath.basename(document_path).lower()
-    return any(hint in lowered for hint in _TOC_DOC_HINTS)
+    stem = posixpath.basename(document_path).lower().rsplit(".", 1)[0]
+    return _TOC_FILENAME_PATTERN.search(stem) is not None
 
 
 def _attribute_tokens(node: ET.Element, attr_local_name: str) -> set[str]:
@@ -264,6 +274,7 @@ def _set_translation_text(elem: ET.Element, translation: str, namespace: str) ->
     those breaks because HTML collapses whitespace. Convert \\n back to <br/>
     so the hierarchical index structure is visible in the translated output.
     """
+    translation = _XML_INVALID_CHARS.sub("", translation)
     if "\n" not in translation:
         elem.text = translation
         return
@@ -808,10 +819,33 @@ def _is_bibliography_body(body: ET.Element) -> bool:
     return leading_heading(body) is True
 
 
+_XML_PREDEFINED_ENTITIES = frozenset({"amp", "lt", "gt", "quot", "apos"})
+_NAMED_ENTITY_PATTERN = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
+
+
+def _numeric_entity(match: re.Match[str]) -> str:
+    name = match.group(1)
+    if name in _XML_PREDEFINED_ENTITIES:
+        return match.group(0)
+    value = _HTML5_ENTITIES.get(name + ";")
+    if value is None:
+        return match.group(0)  # Unknown: let the XML parser report it.
+    return "".join(f"&#x{ord(char):X};" for char in value)
+
+
+def parse_xhtml(xhtml: str) -> ET.Element:
+    """Parse an XHTML document that may use HTML named entities.
+
+    EPUB 2 publisher files often write ``&nbsp;`` or ``&mdash;`` relying on the XHTML
+    DTD, which expat does not load, so they are rewritten as numeric references first.
+    """
+    return ET.fromstring(_NAMED_ENTITY_PATTERN.sub(_numeric_entity, xhtml))
+
+
 def extract_translatable_segments(
     xhtml: str, document_path: str | None = None
 ) -> list[TranslatableSegment]:
-    root = ET.fromstring(xhtml)
+    root = parse_xhtml(xhtml)
     body = _find_body(root)
     if body is None or _is_bibliography_body(body):
         return []
@@ -825,7 +859,7 @@ def patch_xhtml_alternating(
     *,
     document_path: str | None = None,
 ) -> str:
-    root = ET.fromstring(xhtml)
+    root = parse_xhtml(xhtml)
     body = _find_body(root)
     if body is None or _is_bibliography_body(body):
         if translations:
@@ -865,4 +899,10 @@ def patch_xhtml_alternating(
     if has_rendered_translation:
         _ensure_translation_style(root)
 
-    return ET.tostring(root, encoding="unicode")
+    patched = ET.tostring(root, encoding="unicode")
+    try:
+        ET.fromstring(patched)
+    except ET.ParseError as exc:
+        where = document_path or "a spine document"
+        raise ValueError(f"patched XHTML for {where} is not well-formed: {exc}") from exc
+    return patched

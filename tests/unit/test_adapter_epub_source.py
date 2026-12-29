@@ -334,3 +334,53 @@ def test_real_sigint_after_replacement_reports_publication_state(
     )
     assert zipfile.is_zipfile(output)
     assert not list(tmp_path.glob(".bookweaver-epub-*"))
+
+
+def _single_doc_package(path: Path, *, href: str, member: str, document: bytes) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+        archive.writestr(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>',
+        )
+        archive.writestr(
+            "OEBPS/content.opf",
+            f'<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="c" href="{href}" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>',
+        )
+        if member:
+            archive.writestr(member, document)
+
+
+_BODY = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Café time.</p></body></html>'
+
+
+def test_percent_encoded_href_reads_the_decoded_member(tmp_path: Path) -> None:
+    """Audit B9: manifest hrefs are URLs, archive names are not."""
+    source = tmp_path / "book.epub"
+    _single_doc_package(
+        source, href="Chapter%201.xhtml", member="OEBPS/Chapter 1.xhtml", document=_BODY.encode()
+    )
+    adapter = EpubSourceAdapter(source)
+    [segment] = adapter.get_segments()
+    assert segment.id == "OEBPS/Chapter 1.xhtml::0"
+    adapter.apply_translations([TranslatedSegment(segment.id, segment.text, "咖啡时间。")])
+    output = tmp_path / "out.epub"
+    adapter.save(str(output))
+    with zipfile.ZipFile(output) as archive:
+        assert "咖啡时间。" in archive.read("OEBPS/Chapter 1.xhtml").decode("utf-8")
+
+
+def test_missing_spine_document_is_a_clear_error(tmp_path: Path) -> None:
+    source = tmp_path / "book.epub"
+    _single_doc_package(source, href="gone.xhtml", member="", document=b"")
+    with pytest.raises(ValueError, match="missing from the archive: OEBPS/gone.xhtml"):
+        EpubSourceAdapter(source).get_segments()
+
+
+def test_declared_non_utf8_encoding_is_honoured(tmp_path: Path) -> None:
+    """Audit B10: a correctly declared windows-1252 chapter is not rejected."""
+    source = tmp_path / "book.epub"
+    document = ('<?xml version="1.0" encoding="windows-1252"?>' + _BODY).encode("windows-1252")
+    _single_doc_package(source, href="c.xhtml", member="OEBPS/c.xhtml", document=document)
+    [segment] = EpubSourceAdapter(source).get_segments()
+    assert segment.text == "Café time."

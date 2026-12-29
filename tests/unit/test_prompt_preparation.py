@@ -136,7 +136,9 @@ def test_application_sends_epub_prompt_without_percent_rules(tmp_path: Path) -> 
     )
 
 
-@pytest.mark.parametrize("invalid", ["missing-profile", "missing-file", "legacy-wrapper"])
+@pytest.mark.parametrize(
+    "invalid", ["missing-profile", "missing-file", "legacy-wrapper", "no-glossary-placeholder"]
+)
 def test_bad_template_prevents_even_glossary_provider_creation(
     tmp_path: Path, invalid: str
 ) -> None:
@@ -145,6 +147,9 @@ def test_bad_template_prevents_even_glossary_provider_creation(
     template = tmp_path / "prompt.txt"
     if invalid == "legacy-wrapper":
         template.write_text("<!-- START --> {TARGET_LANGUAGE}")
+    elif invalid == "no-glossary-placeholder":
+        # Audit B5: terms would be extracted (calls spent) and then silently not sent.
+        template.write_text("Translate into {TARGET_LANGUAGE}.")
     config: dict[str, object] = {"prompt_profile": "custom"}
     if invalid != "missing-profile":
         config["prompt_templates"] = {"custom": str(template)}
@@ -189,7 +194,9 @@ def test_template_is_frozen_before_extraction_and_hash_matches_request(tmp_path:
                     self, segments: Sequence[str], *, system_prompt: str
                 ) -> list[str]:
                     if protocol == "delimiter":
-                        template.write_text("Changed while extraction was running")
+                        template.write_text(
+                            "Changed while extraction was running. {GLOSSARY_BLOCK}"
+                        )
                     return delegate.translate_batch(segments, system_prompt=system_prompt)
 
             return Provider()

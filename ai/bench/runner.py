@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -52,7 +53,11 @@ from ai.model_profiles import (
     refuse_disabled_runtime,
     resolve_preset,
 )
-from ai.ports.provider import ITranslationProvider
+from ai.ports.provider import (
+    ITranslationProvider,
+    ProviderAuthenticationError,
+    ProviderQuotaError,
+)
 from ai.ports.source import TranslatedSegment
 from ai.runtime_config import load_runtime_config
 from ai.runtime_factory import DefaultProviderFactory, create_subscription_provider
@@ -265,9 +270,21 @@ class _Arm:
     chapters: dict[int, _ChapterResults] = field(default_factory=dict)
 
 
+def _account_failure(error: BaseException | None) -> BaseException | None:
+    """The quota or sign-in failure behind ``error``, which no later call can get past."""
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, (ProviderQuotaError, ProviderAuthenticationError)):
+            return error
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return None
+
+
 def _run_chapter(
     arm: _Arm, index: int, chapter: Chapter, terms: list[dict[str, object]], grading: GraderConfig
-) -> None:
+) -> BaseException | None:
+    """Run one chapter trial; return the terminal failure, if any."""
     results = arm.chapters.setdefault(index, _ChapterResults())
     translated: list[TranslatedSegment] = []
     terminal = None
@@ -306,6 +323,7 @@ def _run_chapter(
         }
     )
     _write_json(arm.directory / f"chapter-{index}.json", results.trials)
+    return terminal
 
 
 def _metrics(arm: _Arm, chapters: list[Chapter], shared: dict[str, Any]) -> dict[str, Any]:
@@ -420,17 +438,26 @@ def run_plan(
         if data["profile"] == "strict"
         else GraderConfig()
     )
+    stopped: BaseException | None = None
     for trial in range(data["repeat"]):
         reverse = data["order"] == "reverse" or (data["order"] == "alternate" and trial % 2 == 1)
         for index, chapter in enumerate(chapters):
             for arm in reversed(arms) if reverse else arms:
-                _run_chapter(arm, index, chapter, prompts.terms, grading)
-                if budget.budget_exhausted:
+                terminal = _run_chapter(arm, index, chapter, prompts.terms, grading)
+                # A used-up quota or a lost sign-in fails every later call too (audit B23).
+                stopped = _account_failure(terminal)
+                if budget.budget_exhausted or stopped:
                     break
-            if budget.budget_exhausted:
+            if budget.budget_exhausted or stopped:
                 break
-        if budget.budget_exhausted:
+        if budget.budget_exhausted or stopped:
             break
+    if stopped is not None:
+        print(
+            f"bookweaver bench: stopped early, no further calls: {type(stopped).__name__}: "
+            f"{stopped}",
+            file=sys.stderr,
+        )
 
     reports = [_metrics(arm, chapters, shared) for arm in arms if arm.chapters]
     for report in reports:

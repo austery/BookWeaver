@@ -9,17 +9,19 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from ai.core.glossary import terms_with_a_slash, validate_model_output
+from ai.core.glossary import GlossaryManager, terms_with_a_slash, validate_model_output
 from ai.core.index_signal_scorer import IndexSignalScore, IndexSignalScorer
 from ai.core.local_glossary_candidates import TextBlock
-from ai.epub_package import load_epub_package, resolve_opf_href
+from ai.epub_package import load_epub_package, parse_xhtml, resolve_opf_href
 
 
 _INDEX_DOC_HINTS = ("index", "idx", "glossary")
@@ -69,7 +71,7 @@ def _local_name(tag: str) -> str:
 def _extract_candidate_lines(xhtml: str) -> list[str]:
     """Extract candidate text lines from common index-like block tags."""
     try:
-        root = ET.fromstring(xhtml)
+        root = parse_xhtml(xhtml)
     except ET.ParseError:
         stripped = re.sub(r"<[^>]+>", "\n", xhtml)
         return [line.strip() for line in stripped.splitlines() if line.strip()]
@@ -241,7 +243,7 @@ def _is_index_document(document_path: str | None) -> bool:
 def _xhtml_to_text(xhtml: str) -> str:
     """Extract plain text from XHTML, stripping all tags."""
     try:
-        root = ET.fromstring(xhtml)
+        root = parse_xhtml(xhtml)
         return " ".join(root.itertext()).strip()
     except ET.ParseError:
         return re.sub(r"<[^>]+>", " ", xhtml).strip()
@@ -621,8 +623,12 @@ def extract_glossary_from_epub(
             prompt = _build_extraction_prompt(
                 index_text, toc_text, max_terms, full_index=full_index
             )
+            # --full-index asks for every top-level entry, so max_terms does not cut it.
             terms_count = _write_glossary(
-                translate_fn(prompt), max_terms=max_terms, output_path=output_path, tier="Tier 1"
+                translate_fn(prompt),
+                max_terms=None if full_index else max_terms,
+                output_path=output_path,
+                tier="Tier 1",
             )
             return {
                 "tier": "index",
@@ -678,18 +684,84 @@ def extract_glossary_from_epub(
     }
 
 
-def _write_glossary(raw_output: str, *, max_terms: int, output_path: Path, tier: str) -> int:
-    """Parse one extraction reply, keep at most max_terms, write it, and return the count."""
+def _write_glossary(raw_output: str, *, max_terms: int | None, output_path: Path, tier: str) -> int:
+    """Parse one extraction reply, keep at most max_terms, write it, and return the count.
+
+    The file is a reusable cache, so only a glossary that loads is written, entries
+    without a term or translation are dropped, a term repeated with other casing keeps
+    its first entry, and the write is atomic.
+    """
     glossary = _validate_and_parse_glossary(raw_output)
-    terms = glossary.get("critical_terminology", [])
-    if len(terms) > max_terms:
-        glossary["critical_terminology"] = terms[:max_terms]
-    terms_count = len(glossary.get("critical_terminology", []))
+    entries = glossary["critical_terminology"]
+    if not isinstance(entries, list):
+        raise ValueError("Model glossary output 'critical_terminology' must be a list")
+    glossary["critical_terminology"] = _usable_terms(entries)[:max_terms]
+    GlossaryManager.from_dict(glossary, source="Model glossary output")
+    terms_count = len(glossary["critical_terminology"])  # type: ignore[arg-type]
     print(f"[glossary] Extracted {terms_count} terms ({tier})", flush=True)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(glossary, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_text_atomic(output_path, json.dumps(glossary, ensure_ascii=False, indent=2))
     print(f"[glossary] Written to: {output_path}", flush=True)
     return terms_count
+
+
+def _usable_terms(entries: list[object]) -> list[dict[str, object]]:
+    kept: list[dict[str, object]] = []
+    seen: set[str] = set()
+    dropped = 0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            dropped += 1
+            continue
+        term = entry.get("term")
+        translation = entry.get("suggested_translation")
+        if not (isinstance(term, str) and term.strip()) or not (
+            isinstance(translation, str) and translation.strip()
+        ):
+            dropped += 1
+            continue
+        key = term.strip().casefold()
+        if key in seen:
+            dropped += 1
+            continue
+        seen.add(key)
+        kept.append(entry)
+    if dropped:
+        print(
+            f"[glossary] Dropped {dropped} malformed, empty or repeated entries",
+            flush=True,
+        )
+    return kept
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Write through a synced temporary file, so a crash never leaves half a cache."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, delete=False, suffix=".tmp"
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            stream.close()
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def is_usable_glossary(path: Path) -> bool:
+    """True when ``path`` holds a glossary that loads; a broken cache counts as absent."""
+    try:
+        GlossaryManager.from_json_file(path)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def _looks_like_toc_href(href: str) -> bool:

@@ -173,16 +173,26 @@ class _MeteredProvider(ITranslationProvider):
                 raise
             raise _translate_metered_error(exc) from exc
         truncated = finish_reason == "length"
-        request_usage.state = "truncated" if truncated else "responded"
+        # Only a normal stop is a complete answer. A content filter (Gemini SAFETY or
+        # RECITATION, an Anthropic refusal) or a stream that ended without any finish
+        # reason may carry partial text that must not reach the checkpoint.
+        incomplete = not truncated and finish_reason != "stop"
+        request_usage.state = "truncated" if truncated or incomplete else "responded"
         self._on_usage()
         if truncated:
             raise OutputTruncatedError(
                 "Metered API output reached its token cap; lower --max-batch-chars and resume"
             )
+        if incomplete:
+            reason = finish_reason or "none (stream ended early)"
+            raise ProviderUnavailableError(
+                f"Paid API response did not finish normally (finish_reason={reason}); "
+                "the partial output was discarded"
+            )
         text = "".join(parts)
         if not text.strip():
             raise ProviderUnavailableError("Paid API returned empty output")
-        return split_response(text, len(segments), protocol=self._protocol)
+        return split_response(text, len(segments), protocol=self._protocol, sources=list(segments))
 
 
 def _cli_timeout(config: dict[str, object], section_name: str) -> float:

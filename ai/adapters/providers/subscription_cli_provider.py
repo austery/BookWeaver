@@ -427,7 +427,7 @@ class SubscriptionCliProvider(ITranslationProvider):
                 cwd=workspace,
                 timeout=self._timeout + self._grace,
             )
-        return split_response(output, len(items), protocol=self._protocol)
+        return split_response(output, len(items), protocol=self._protocol, sources=items)
 
     def translate_batch(self, segments: Sequence[str], *, system_prompt: str) -> list[str]:
         if not segments:

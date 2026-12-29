@@ -104,6 +104,34 @@ class TestSplitResponse:
         with pytest.raises(TranslationError, match="empty"):
             split_response("   \n  ", 1)
 
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "```text\n你好\n```",
+            '<segment id="1">你好</segment>',
+            '```\n<segment id="1">你好</segment>\n```',
+        ],
+    )
+    def test_single_segment_wrapper_is_removed(self, output: str) -> None:
+        assert split_response(output, 1, protocol=PROTOCOL_SEGMENT_TAGS) == ["你好"]
+
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "好的，翻译如下：\n```\n你好\n```",
+            '<segment id="1">你好</segment>\n<segment id="2">世界</segment>',
+            "见 file:///tmp/antigravity-cli/brain/x.md",
+        ],
+    )
+    def test_single_segment_leakage_is_rejected(self, output: str) -> None:
+        with pytest.raises(TranslationError, match="format leakage"):
+            split_response(output, 1, sources=["Hello"])
+
+    def test_single_segment_keeps_markup_the_source_contains(self) -> None:
+        source = "Open file:///etc/hosts in an editor."
+        output = "在编辑器中打开 file:///etc/hosts。"
+        assert split_response(output, 1, sources=[source]) == [output]
+
 
 class TestAugmentPrompt:
     def test_single_segment_unchanged(self) -> None:

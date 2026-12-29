@@ -235,8 +235,11 @@ def _ps(field: str, *, pid: int | None, locale: str) -> str:
     locale, because under C, ps escapes non-ASCII paths.
     """
     target = ["-p", str(pid)] if pid is not None else ["-ax"]
+    # `-ww`: Apple's ps cuts the last column at the terminal width, which would hide the
+    # run marker and make a live run look ended. No terminal on stdin for the same reason.
     listing = subprocess.run(
-        ["ps", "-o", field, *target],
+        ["ps", "-ww", "-o", field, *target],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,
