@@ -17,7 +17,6 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import unicodedata
 import uuid
@@ -36,6 +35,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from ai import orchestration
+from ai.shared.atomic_write import atomic_write
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -182,12 +182,7 @@ class _RunStore:
         )
 
     def write(self, record: RunRecord) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", dir=self.path.parent, prefix=".current-run-", delete=False
-        ) as stream:
-            json.dump(asdict(record), stream, indent=2)
-        os.replace(stream.name, self.path)
+        atomic_write(self.path, json.dumps(asdict(record), indent=2))
 
     def finish(self, run_id: str, exit_code: int) -> None:
         with self.lock():

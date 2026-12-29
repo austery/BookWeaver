@@ -31,7 +31,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from ai.glossary_extractor import extract_glossary_from_epub, is_usable_glossary
+from ai.glossary_extractor import (
+    EXTRACTOR_VERSION,
+    extract_glossary_from_epub,
+    is_usable_glossary,
+)
 from ai.model_profiles import resolve_profile
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import ITranslationProvider
@@ -91,7 +95,7 @@ def glossary_cache_path(
     model_id: str,
     effort: str | None,
 ) -> Path:
-    """Preserve the version-1 extraction identity independently of output names."""
+    """The extraction request's identity, independent of output names."""
     identity = json.dumps(
         {
             "source": source_signature,
@@ -99,7 +103,7 @@ def glossary_cache_path(
             "max_terms": max_terms,
             "model": model_id,
             "effort": effort,
-            "extractor_version": 1,
+            "extractor_version": EXTRACTOR_VERSION,
         },
         sort_keys=True,
     )

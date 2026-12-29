@@ -9,19 +9,30 @@ from __future__ import annotations
 
 import html
 import json
-import os
 import re
-import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable, Iterator
 
-from ai.core.glossary import GlossaryManager, terms_with_a_slash, validate_model_output
+from ai.core.glossary import (
+    GlossaryManager,
+    terms_with_a_slash,
+    usable_terms,
+    validate_model_output,
+)
 from ai.core.index_signal_scorer import IndexSignalScore, IndexSignalScorer
 from ai.core.local_glossary_candidates import TextBlock
-from ai.epub_package import load_epub_package, parse_xhtml, resolve_opf_href
+from ai.epub_package import (
+    is_toc_filename,
+    load_epub_package,
+    parse_xhtml,
+    read_document,
+    resolve_opf_href,
+)
+from ai.shared.atomic_write import atomic_write
 
 
 _INDEX_DOC_HINTS = ("index", "idx", "glossary")
@@ -39,7 +50,6 @@ _INDEX_PAGE_TOKEN_RE = re.compile(r"(?:\d{1,4}(?:[-–]\d{1,4})?|[♣♦•·*�
 _INDEX_LIKE_LINE_RE = re.compile(
     r"^[A-Za-z0-9].{1,160},\s*(?:\d{1,4}(?:[-–]\d{1,4})?|[♣♦•·*†‡§¶])(?:\s*,\s*(?:\d{1,4}(?:[-–]\d{1,4})?|[♣♦•·*†‡§¶]))*$"
 )
-_TOC_FILENAME_HINT_RE = re.compile(r"(?<![a-z0-9])(?:toc|contents)(?![a-z0-9])", re.IGNORECASE)
 
 
 def _looks_like_index_content(text: str) -> bool:
@@ -122,6 +132,10 @@ def _looks_like_index_by_line_pattern(xhtml: str) -> bool:
     min_lines = 3 if heading_hint else 4
     return index_like_lines >= min_lines and ratio >= min_ratio
 
+
+# Part of every glossary cache key. Raise it when a prompt below, the text it is given, or the
+# handling of the reply changes, so that glossaries made the old way are extracted again.
+EXTRACTOR_VERSION = 2
 
 _EXTRACTION_PROMPT_TEMPLATE = """\
 你是技术书籍翻译专家。从以下EPUB的Index和目录中提取**容易翻译错误**的关键术语。
@@ -240,13 +254,49 @@ def _is_index_document(document_path: str | None) -> bool:
     return any(hint in lowered for hint in _INDEX_DOC_HINTS)
 
 
+class _UnreadableDocument(Exception):
+    """Term extraction works from whatever it can read, so callers skip the document."""
+
+
+def _read(archive: zipfile.ZipFile, epub_path: Path, path: str) -> str:
+    try:
+        return read_document(archive, path)[1]
+    except ValueError as exc:
+        _report_skipped(epub_path, str(exc))
+        raise _UnreadableDocument from exc
+
+
+@lru_cache(maxsize=None)
+def _report_skipped(epub_path: Path, reason: str) -> None:
+    """Printed once per document: the detection passes read the same documents again."""
+    print(f"[glossary] Skipped a document in {epub_path.name}: {reason}", flush=True)
+
+
+_INVISIBLE_TAGS = {"head", "script", "style"}
+# A self-closing tag has no content to remove, so it must not match up to a later end tag.
+_INVISIBLE_ELEMENT_RE = re.compile(
+    r"<(head|script|style)\b(?:[^>]*[^/>])?>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+)
+
+
+def _visible_text(node: ET.Element) -> Iterator[str]:
+    if _local_name(node.tag).lower() in _INVISIBLE_TAGS:
+        return
+    if node.text:
+        yield node.text
+    for child in node:
+        yield from _visible_text(child)
+        if child.tail:
+            yield child.tail
+
+
 def _xhtml_to_text(xhtml: str) -> str:
-    """Extract plain text from XHTML, stripping all tags."""
+    """Extract the text a reader sees, without tags, metadata, scripts or styles."""
     try:
         root = parse_xhtml(xhtml)
-        return " ".join(root.itertext()).strip()
+        return " ".join(_visible_text(root)).strip()
     except ET.ParseError:
-        return re.sub(r"<[^>]+>", " ", xhtml).strip()
+        return re.sub(r"<[^>]+>", " ", _INVISIBLE_ELEMENT_RE.sub(" ", xhtml)).strip()
 
 
 def _separate_mixed_index(text: str) -> tuple[str, str]:
@@ -319,8 +369,8 @@ def _select_scored_index(epub_path: Path) -> tuple[str, str | None]:
 
             resolved_path = resolve_opf_href(model.opf_path, item.href)
             try:
-                raw = zf.read(resolved_path).decode("utf-8")
-            except (KeyError, UnicodeDecodeError):
+                raw = _read(zf, epub_path, resolved_path)
+            except _UnreadableDocument:
                 continue
 
             score = scorer.score_document(href=item.href, xhtml=raw)
@@ -392,7 +442,7 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
 
             if _is_index_document(item.href) and not index_text:
                 try:
-                    raw = zf.read(resolved_path).decode("utf-8")
+                    raw = _read(zf, epub_path, resolved_path)
                     extracted = _xhtml_to_text(raw)
                     if _is_placeholder_index_text(extracted):
                         continue
@@ -412,17 +462,17 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
                     # Use English part if available (more valuable for terminology)
                     index_text = english_part if english_part.strip() else extracted
                     index_href = item.href
-                except (KeyError, UnicodeDecodeError):
+                except _UnreadableDocument:
                     pass
 
             if model.toc_item_id and item_id == model.toc_item_id and not toc_text:
                 try:
-                    raw = zf.read(resolved_path).decode("utf-8")
+                    raw = _read(zf, epub_path, resolved_path)
                     extracted = _xhtml_to_text(raw)
                     # Same separation for TOC
                     english_part, chinese_part = _separate_mixed_index(extracted)
                     toc_text = english_part if english_part.strip() else extracted
-                except (KeyError, UnicodeDecodeError):
+                except _UnreadableDocument:
                     pass
         if not index_text and weak_index_candidate:
             english_part, chinese_part = _separate_mixed_index(weak_index_candidate)
@@ -438,7 +488,7 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
                     continue
                 resolved_path = resolve_opf_href(model.opf_path, item.href)
                 try:
-                    raw = zf.read(resolved_path).decode("utf-8")
+                    raw = _read(zf, epub_path, resolved_path)
                     candidate = _xhtml_to_text(raw)
                     if _looks_like_index_content(candidate):
                         # Separate mixed content here too
@@ -446,7 +496,7 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
                         index_text = english_part if english_part.strip() else candidate
                         index_href = item.href
                         break
-                except (KeyError, UnicodeDecodeError):
+                except _UnreadableDocument:
                     pass
 
         # Pass 3: content-pattern fallback for non-standard index docs
@@ -458,14 +508,14 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
                     continue
                 resolved_path = resolve_opf_href(model.opf_path, item.href)
                 try:
-                    raw = zf.read(resolved_path).decode("utf-8")
+                    raw = _read(zf, epub_path, resolved_path)
                     if _looks_like_index_by_line_pattern(raw):
                         extracted = _xhtml_to_text(raw)
                         english_part, chinese_part = _separate_mixed_index(extracted)
                         index_text = english_part if english_part.strip() else extracted
                         index_href = item.href
                         break
-                except (KeyError, UnicodeDecodeError):
+                except _UnreadableDocument:
                     pass
 
     return IndexAndToc(index_text, toc_text, index_href if index_text else None)
@@ -510,13 +560,13 @@ def body_documents(epub_path: Path, index_href: str | None) -> list[str]:
             if (
                 item.href == index_href
                 or "nav" in item.properties.split()
-                or _looks_like_toc_href(item.href)
+                or is_toc_filename(item.href)
                 or _TITLE_PAGE_HINT_RE.search(stem)
             ):
                 continue
             try:
-                raw = zf.read(resolve_opf_href(model.opf_path, item.href)).decode("utf-8")
-            except (KeyError, UnicodeDecodeError):
+                raw = _read(zf, epub_path, resolve_opf_href(model.opf_path, item.href))
+            except _UnreadableDocument:
                 continue
             if _EPUB3_TOC_NAV_RE.search(raw) or _TITLE_PAGE_TYPE_RE.search(raw):
                 continue  # an undeclared table of contents, or a semantically marked title page
@@ -531,8 +581,8 @@ def book_title(epub_path: Path) -> str:
     model = load_epub_package(epub_path)
     with zipfile.ZipFile(epub_path, "r") as zf:
         try:
-            opf = zf.read(model.opf_path).decode("utf-8")
-        except (KeyError, UnicodeDecodeError):
+            opf = _read(zf, epub_path, model.opf_path)
+        except _UnreadableDocument:
             return epub_path.stem
     found = re.search(r"<dc:title[^>]*>(.*?)</dc:title>", opf, re.DOTALL)
     title = html.unescape(" ".join(found.group(1).split())) if found else ""
@@ -695,64 +745,19 @@ def _write_glossary(raw_output: str, *, max_terms: int | None, output_path: Path
     entries = glossary["critical_terminology"]
     if not isinstance(entries, list):
         raise ValueError("Model glossary output 'critical_terminology' must be a list")
-    glossary["critical_terminology"] = _usable_terms(entries)[:max_terms]
+    kept = usable_terms(entries)
+    if len(kept) < len(entries):
+        print(
+            f"[glossary] Dropped {len(entries) - len(kept)} malformed, empty or repeated entries",
+            flush=True,
+        )
+    glossary["critical_terminology"] = kept[:max_terms]
     GlossaryManager.from_dict(glossary, source="Model glossary output")
     terms_count = len(glossary["critical_terminology"])  # type: ignore[arg-type]
     print(f"[glossary] Extracted {terms_count} terms ({tier})", flush=True)
-    _write_text_atomic(output_path, json.dumps(glossary, ensure_ascii=False, indent=2))
+    atomic_write(output_path, json.dumps(glossary, ensure_ascii=False, indent=2))
     print(f"[glossary] Written to: {output_path}", flush=True)
     return terms_count
-
-
-def _usable_terms(entries: list[object]) -> list[dict[str, object]]:
-    kept: list[dict[str, object]] = []
-    seen: set[str] = set()
-    dropped = 0
-    for entry in entries:
-        if not isinstance(entry, dict):
-            dropped += 1
-            continue
-        term = entry.get("term")
-        translation = entry.get("suggested_translation")
-        if not (isinstance(term, str) and term.strip()) or not (
-            isinstance(translation, str) and translation.strip()
-        ):
-            dropped += 1
-            continue
-        key = term.strip().casefold()
-        if key in seen:
-            dropped += 1
-            continue
-        seen.add(key)
-        kept.append(entry)
-    if dropped:
-        print(
-            f"[glossary] Dropped {dropped} malformed, empty or repeated entries",
-            flush=True,
-        )
-    return kept
-
-
-def _write_text_atomic(path: Path, text: str) -> None:
-    """Write through a synced temporary file, so a crash never leaves half a cache."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", dir=path.parent, delete=False, suffix=".tmp"
-    ) as stream:
-        temporary = Path(stream.name)
-        try:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        except BaseException:
-            stream.close()
-            temporary.unlink(missing_ok=True)
-            raise
-    try:
-        os.replace(temporary, path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
 
 
 def is_usable_glossary(path: Path) -> bool:
@@ -762,11 +767,6 @@ def is_usable_glossary(path: Path) -> bool:
     except (OSError, ValueError):
         return False
     return True
-
-
-def _looks_like_toc_href(href: str) -> bool:
-    """Return True when the basename stem looks like a TOC/navigation filename."""
-    return bool(_TOC_FILENAME_HINT_RE.search(Path(href).stem))
 
 
 def _collect_spine_blocks(epub_path: Path) -> list[TextBlock]:
@@ -800,7 +800,7 @@ def _collect_spine_blocks(epub_path: Path) -> list[TextBlock]:
         for idx, idref in enumerate(model.spine_itemrefs)
         if idref in model.manifest_items
         and idref != model.toc_item_id  # Skip nav/toc declared via spine@toc
-        and not _looks_like_toc_href(model.manifest_items[idref].href)
+        and not is_toc_filename(model.manifest_items[idref].href)
     ]
 
     if not content_items:
@@ -831,7 +831,7 @@ def _collect_spine_blocks(epub_path: Path) -> list[TextBlock]:
             # Extract text from document
             resolved_path = resolve_opf_href(model.opf_path, item.href)
             try:
-                raw = zf.read(resolved_path).decode("utf-8")
+                raw = _read(zf, epub_path, resolved_path)
                 text = _xhtml_to_text(raw)
 
                 # Skip empty or whitespace-only blocks
@@ -840,7 +840,7 @@ def _collect_spine_blocks(epub_path: Path) -> list[TextBlock]:
 
                 blocks.append(TextBlock(text=text, label=label, weight=weight))
 
-            except (KeyError, UnicodeDecodeError):
+            except _UnreadableDocument:
                 continue
 
     return blocks

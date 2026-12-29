@@ -2,18 +2,22 @@
 
 from pathlib import Path
 from dataclasses import replace
+from typing import get_args
 import os
 import json
 
 import pytest
 
 from ai.checkpoint_store import (
+    _KNOWN_BACKENDS,
+    _KNOWN_PROVIDERS,
     CheckpointError,
     CheckpointIdentity,
     CheckpointMismatchError,
     CheckpointStore,
     SegmentRecord,
 )
+from ai.ports.model import CliRuntime, MeteredProvider
 
 
 def identity() -> CheckpointIdentity:
@@ -69,13 +73,45 @@ def test_metered_and_historical_api_provenance_reload(
 
 
 def test_unknown_provenance_is_still_rejected(tmp_path: Path) -> None:
-    record = SegmentRecord("译文", "flash", "mystery", "any_llm", "m", None, None)
+    record = SegmentRecord("译文", "flash", "gemini", "any_llm", "m", None, None)
     with CheckpointStore(tmp_path) as store:
         store.load(identity(), segment_ids={"a"})
         store.save(identity(), {"a": record})
+    path = tmp_path / "checkpoint.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["segments"]["a"]["provider"] = "mystery"
+    path.write_text(json.dumps(data), encoding="utf-8")
     with CheckpointStore(tmp_path) as store:
         with pytest.raises(CheckpointError, match="provenance"):
             store.load(identity(), segment_ids={"a"})
+
+
+@pytest.mark.parametrize(
+    "field,value", [("backend", "new-runtime"), ("provider", "mystery"), ("profile", "turbo")]
+)
+def test_a_record_load_would_refuse_is_never_saved(tmp_path: Path, field: str, value: str) -> None:
+    good = SegmentRecord("译文", "flash", "cli", "antigravity", "m", None, None)
+    with CheckpointStore(tmp_path) as store:
+        store.save(identity(), {"a": good})
+        with pytest.raises(CheckpointError, match="provenance"):
+            store.save(identity(), {"a": good, "b": replace(good, **{field: value})})
+        # The checkpoint from before the refused save still resumes.
+        assert store.load(identity(), segment_ids={"a", "b"}) == {"a": good}
+
+
+def test_the_checkpoint_accepts_every_runtime_and_provider_the_ports_name() -> None:
+    assert {*get_args(CliRuntime), "any_llm"} <= set(_KNOWN_BACKENDS)
+    assert {"cli", *get_args(MeteredProvider)} <= set(_KNOWN_PROVIDERS)
+
+
+def test_a_checkpoint_planned_with_other_framing_overhead_needs_force(tmp_path: Path) -> None:
+    record = SegmentRecord("译文", "flash", "cli", "antigravity", "m", None, None)
+    current = replace(identity(), separator_overhead=30)
+    with CheckpointStore(tmp_path) as store:
+        store.save(identity(), {"a": record})
+        with pytest.raises(CheckpointMismatchError, match="separator_overhead"):
+            store.load(current, segment_ids={"a"})
+        assert store.load(current, segment_ids={"a"}, force=True) == {"a": record}
 
 
 def test_second_writer_is_rejected(tmp_path: Path) -> None:

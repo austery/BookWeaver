@@ -212,7 +212,7 @@ def test_template_is_frozen_before_extraction_and_hash_matches_request(tmp_path:
     assert sent.startswith("Translate into Chinese.") and "花园" in sent
     data = json.loads(next(tmp_path.rglob("checkpoint.json")).read_text())
     assert data["identity"]["system_prompt_hash"] == hashlib.sha256(sent.encode()).hexdigest()
-    # The v1 cache-key recipe is an independent compatibility oracle.
+    # The cache-key recipe is an independent compatibility oracle.
     signature = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
     cache_identity = json.dumps(
         {
@@ -221,7 +221,7 @@ def test_template_is_frozen_before_extraction_and_hash_matches_request(tmp_path:
             "max_terms": 20,
             "model": "gemini-4-neon-low",
             "effort": "low",
-            "extractor_version": 1,
+            "extractor_version": 2,
         },
         sort_keys=True,
     )

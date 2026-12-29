@@ -38,8 +38,20 @@ def _plan(
     )
 
 
-def test_the_cache_file_name_is_pinned() -> None:
-    """Saved books find their glossary by this name; computed with the code before this module."""
+@pytest.mark.parametrize(
+    "extractor_version,digest",
+    [
+        # Version 1 was computed with the code before this module: only the version may differ.
+        (1, "bb4470653abac7843f366c39ed6dffea80d8536dea55e6c4f9e678424af669bc"),
+        (None, "ebd9cc2b0db839e7d463e846c6db229b3f4e0e29dfa10b793100b0e1e001a839"),
+    ],
+)
+def test_the_cache_file_name_is_pinned(
+    monkeypatch: pytest.MonkeyPatch, extractor_version: int | None, digest: str
+) -> None:
+    """Saved books find their glossary by this name."""
+    if extractor_version is not None:
+        monkeypatch.setattr("ai.term_extraction.EXTRACTOR_VERSION", extractor_version)
     path = glossary_cache_path(
         Path("/books/x"),
         source_signature="sha256:abc",
@@ -48,10 +60,7 @@ def test_the_cache_file_name_is_pinned() -> None:
         model_id="gemini-4-argon-low",
         effort=None,
     )
-    assert path == Path(
-        "/books/x/.bookweaver_glossaries/"
-        "bb4470653abac7843f366c39ed6dffea80d8536dea55e6c4f9e678424af669bc.json"
-    )
+    assert path == Path(f"/books/x/.bookweaver_glossaries/{digest}.json")
 
 
 def test_a_supplied_glossary_wins_and_plans_no_extraction(tmp_path: Path) -> None:

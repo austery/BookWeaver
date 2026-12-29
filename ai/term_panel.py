@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from ai.core.glossary import GlossaryManager
+from ai.core.glossary import GlossaryManager, is_usable_term
 from ai.core.term_panel import (
     SENTENCE_SELECTION_VERSION,
     RULE_VERSION,
@@ -31,6 +29,7 @@ from ai.core.term_panel import (
     select_sentences,
 )
 from ai.glossary_extractor import (
+    EXTRACTOR_VERSION,
     body_documents,
     book_title,
     build_index_extraction_prompt,
@@ -47,6 +46,7 @@ from ai.model_profiles import (
     resolve_preset,
 )
 from ai.ports.provider import ITranslationProvider
+from ai.shared.atomic_write import atomic_write
 
 DEFAULT_JUDGE_PROMPT_MAX_CHARS = 200_000
 _LETTERS = "ABCDEFGH"
@@ -168,7 +168,7 @@ def panel_identity(
             # Preset and model, so a preset re-pointed to another model misses the cache.
             "nominators": [[m.preset.name, m.model.model_id] for m in panel.nominators],
             "judges": [[m.preset.name, m.model.model_id] for m in panel.judges],
-            "extractor_version": 1,
+            "extractor_version": EXTRACTOR_VERSION,
             "judge_prompt_max_chars": panel.judge_prompt_max_chars,
             "sentences": SENTENCE_SELECTION_VERSION,
             "rules": RULE_VERSION,
@@ -335,7 +335,7 @@ def run_panel(
 
         def keep(member: PanelMember, prompt: str, purpose: str, raw: str) -> None:
             # Saved only once parsed, so a broken reply is asked for again on the next run.
-            _write_atomic(saved_reply(member, prompt, purpose), raw)
+            atomic_write(saved_reply(member, prompt, purpose), raw)
 
         nominations: list[Nomination] = []
         extraction_prompt = build_index_extraction_prompt(
@@ -359,12 +359,11 @@ def run_panel(
                 # candidate needs.
                 terms = GlossaryManager.from_dict(parsed, source=member.preset.name).terms
                 for position, entry in enumerate(terms):
-                    for field_name in ("term", "suggested_translation"):
-                        value = entry.get(field_name)
-                        if not isinstance(value, str) or not value.strip():
-                            raise ValueError(
-                                f"term {position} needs a non-empty string {field_name}"
-                            )
+                    if not is_usable_term(entry):
+                        raise ValueError(
+                            f"term {position} needs a non-empty string suggested_translation "
+                            "and term"
+                        )
             except ValueError as exc:
                 raise PanelError(f"{member.preset.name} nomination is unusable: {exc}") from exc
             keep(member, extraction_prompt, "nominate", raw)
@@ -415,7 +414,7 @@ def run_panel(
                 keep(member, prompt, f"judge{number}", raw)
             judges.append(Judge(member.vendor, votes))
     except Exception as exc:
-        _write_atomic(
+        atomic_write(
             report_path,
             json.dumps(
                 {
@@ -442,8 +441,8 @@ def run_panel(
         "calls": calls,
         **result.report,
     }
-    _write_atomic(report_path, json.dumps(report, ensure_ascii=False, indent=2))
-    _write_atomic(glossary_path, json.dumps(result.glossary, ensure_ascii=False, indent=2))
+    atomic_write(report_path, json.dumps(report, ensure_ascii=False, indent=2))
+    atomic_write(glossary_path, json.dumps(result.glossary, ensure_ascii=False, indent=2))
     summary = result.report["summary"]
     log(f"[terms] {summary}; tie-break judge: {result.tie_break_vendor}")
     log(f"[terms] Glossary: {glossary_path}")
@@ -474,22 +473,3 @@ def _plan_text(panel: ResolvedPanel, nominator_terms: int, max_terms: int) -> st
                 "this model and runtime version are not yet certified"
             )
     return "\n".join(lines)
-
-
-def _write_atomic(path: Path, text: str) -> None:
-    """Write through a synced temporary file, so a crash never leaves half a file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", dir=path.parent, delete=False, suffix=".tmp"
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        temporary = None
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)

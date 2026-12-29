@@ -188,3 +188,34 @@ def test_format_block_min_priority_high_all_medium_returns_empty(tmp_path: Path)
     path = write_glossary(tmp_path, glossary_all_medium)
     injector = GlossaryInjector(path)
     assert injector.format_block(min_priority="high") == ""
+
+
+def test_a_supplied_glossary_is_warned_about_but_never_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = {
+        "critical_terminology": [
+            {"term": "Polis", "suggested_translation": ""},
+            {"term": "Unity", "suggested_translation": "统一"},
+            {"term": "the unity", "suggested_translation": "一致"},
+        ]
+    }
+    path = write_glossary(tmp_path, data)
+
+    block = GlossaryInjector(path).format_block()
+
+    assert [line for line in block.splitlines() if "•" in line] == [
+        "  • Polis → ",
+        "  • Unity → 统一",
+        "  • the unity → 一致",
+    ]
+    out = capsys.readouterr().out
+    assert "'Polis' (incomplete), 'the unity' (repeated)" in out
+    assert json.loads(path.read_text(encoding="utf-8")) == data
+
+
+def test_a_sound_glossary_prints_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    GlossaryInjector(write_glossary(tmp_path, MEDIUM_GLOSSARY))
+    assert capsys.readouterr().out == ""

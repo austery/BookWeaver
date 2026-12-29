@@ -7,11 +7,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from ai.adapters.sources.epub_adapter import EpubSourceAdapter
 from ai.glossary_extractor import (
     _build_extraction_prompt,
     _collect_spine_blocks,
     _looks_like_index_content,
     _validate_and_parse_glossary,
+    body_documents,
     extract_epub_index_and_toc,
     extract_glossary_from_epub,
 )
@@ -1067,3 +1069,82 @@ def test_full_index_extraction_is_not_cut_to_max_terms(tmp_path: Path) -> None:
         full_index=True,
     )
     assert len(json.loads(output_path.read_text(encoding="utf-8"))["critical_terminology"]) == 5
+
+
+def _rewrite(epub: Path, changes: dict[str, bytes], renames: dict[str, str] | None = None) -> None:
+    with zipfile.ZipFile(epub) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    files.update(changes)
+    for old, new in (renames or {}).items():
+        files[new] = files.pop(old)
+    with zipfile.ZipFile(epub, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+
+
+_INDEX_TEXT = " ".join(f"Term{number}, {number}" for number in range(40))
+
+
+@pytest.mark.parametrize("problem", ["utf-16", "percent-encoded href"])
+def test_an_index_translation_can_read_is_read_for_terms_too(tmp_path: Path, problem: str) -> None:
+    href = "my%20index.xhtml" if problem == "percent-encoded href" else "index.xhtml"
+    epub = _make_spine_epub(tmp_path, [("idx", href, f"<p>{_INDEX_TEXT}</p>")])
+    if problem == "utf-16":
+        document = _wrap_xhtml(f"<p>{_INDEX_TEXT}</p>").replace(
+            'version="1.0"', 'version="1.0" encoding="utf-16"'
+        )
+        _rewrite(epub, {"OEBPS/index.xhtml": document.encode("utf-16")})
+    else:
+        _rewrite(epub, {}, {f"OEBPS/{href}": "OEBPS/my index.xhtml"})
+
+    assert "Term39, 39" in extract_epub_index_and_toc(epub)[0]
+    assert any("Term39" in segment.text for segment in EpubSourceAdapter(epub).get_segments())
+
+
+def test_an_unreadable_document_is_skipped_and_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    epub = _make_spine_epub(
+        tmp_path,
+        [("bad", "bad.xhtml", "x"), ("idx", "index.xhtml", f"<p>{_INDEX_TEXT}</p>")],
+    )
+    _rewrite(epub, {"OEBPS/bad.xhtml": b"<html>\xff\xfe\xfa</html>"})
+
+    extract_glossary_from_epub(epub, tmp_path / "g.json", lambda _prompt: _VALID_GLOSSARY_JSON)
+    assert body_documents(epub, "index.xhtml") == []  # reads the same document again
+
+    skipped = [line for line in capsys.readouterr().out.splitlines() if "Skipped" in line]
+    assert len(skipped) == 1 and "OEBPS/bad.xhtml" in skipped[0]
+
+
+def test_translation_and_terms_agree_on_which_files_are_a_table_of_contents(
+    tmp_path: Path,
+) -> None:
+    contents = ["toc01.xhtml", "TableOfContents.xhtml", "part1_contents2.xhtml"]
+    chapters = ["stockholm.xhtml", "discontents.xhtml"]
+    epub = _make_spine_epub(
+        tmp_path,
+        [(f"d{n}", name, f"<p>Body of {name}</p>") for n, name in enumerate(contents + chapters)],
+    )
+
+    expected = [f"Body of {name}" for name in chapters]
+    assert [segment.text for segment in EpubSourceAdapter(epub).get_segments()] == expected
+    assert [block.text for block in _collect_spine_blocks(epub)] == expected
+    assert body_documents(epub, None) == expected
+
+
+@pytest.mark.parametrize("tail", ["", "<p>&undefined;</p>"], ids=["parsed", "regex fallback"])
+def test_metadata_styles_and_scripts_are_not_book_text(tmp_path: Path, tail: str) -> None:
+    epub = _make_spine_epub(tmp_path, [("c", "chapter.xhtml", "x")])
+    page = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Meta</title>'
+        "<style>p{color:red}</style></head><body><header>Kept</header>"
+        '<script src="a.js"/><p>Body</p><script>var hidden;</script>'
+        f"<p>End</p>{tail}</body></html>"
+    )
+    _rewrite(epub, {"OEBPS/chapter.xhtml": page.encode()})
+
+    text = _collect_spine_blocks(epub)[0].text
+
+    assert text.split()[:3] == ["Kept", "Body", "End"]
+    assert not any(hidden in text for hidden in ("Meta", "color", "hidden"))

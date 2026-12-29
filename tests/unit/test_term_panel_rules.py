@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ai.core.glossary import GlossaryManager
+from ai.core.glossary import term_identity
 from ai.core.term_panel import (
     Candidate,
     Judge,
@@ -17,7 +18,6 @@ from ai.core.term_panel import (
     merge_nominations,
     parse_judge_reply,
     select_sentences,
-    term_key,
 )
 
 
@@ -34,7 +34,7 @@ def _proposal(vendor: str, translation: str, **extra: str) -> Proposal:
 
 
 def _candidate(number: int, term: str, *proposals: Proposal) -> Candidate:
-    return Candidate(number, term, term_key(term), tuple(proposals))
+    return Candidate(number, term, term_identity(term), tuple(proposals))
 
 
 def _vote(
@@ -59,9 +59,11 @@ def _terms(result_glossary: dict[str, object]) -> dict[str, dict[str, object]]:
 
 
 def test_term_key_folds_case_hyphens_punctuation_and_a_leading_article() -> None:
-    assert term_key("The Interest of the Stronger") == term_key("interest of the stronger")
-    assert term_key("God-man") == "god man"
-    assert term_key("Ortega y Gasset, Jose") == "ortega y gasset jose"
+    assert term_identity("The Interest of the Stronger") == term_identity(
+        "interest of the stronger"
+    )
+    assert term_identity("God-man") == "god man"
+    assert term_identity("Ortega y Gasset, Jose") == "ortega y gasset jose"
 
 
 def test_nominations_merge_as_a_union_with_shared_terms_first() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ai.core.glossary import GlossaryManager
+from ai.core.glossary import GlossaryManager, is_usable_term, usable_terms
 
 
 class GlossaryInjector:
@@ -29,6 +29,22 @@ class GlossaryInjector:
     def __init__(self, glossary_path: Path) -> None:
         self._manager = GlossaryManager.from_json_file(glossary_path)
         self.terms: list[dict[str, object]] = list(self._manager.terms)
+        self._warn_about_terms(glossary_path)
+
+    def _warn_about_terms(self, glossary_path: Path) -> None:
+        """Name entries that constrain nothing or repeat a term; the prompt keeps them all.
+
+        Dropping them would change the prompt hash of a book that is already in progress.
+        """
+        kept = {id(entry) for entry in usable_terms(self.terms)}
+        flagged = [entry for entry in self.terms if id(entry) not in kept]
+        if not flagged:
+            return
+        names = ", ".join(
+            f"{entry.get('term', '')!r} ({'repeated' if is_usable_term(entry) else 'incomplete'})"
+            for entry in flagged
+        )
+        print(f"[glossary] Check these entries in {glossary_path.name}: {names}", flush=True)
 
     def format_block(self, min_priority: str | None = None) -> str:
         """Return a prompt block string, or empty string if no terms.

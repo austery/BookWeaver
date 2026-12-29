@@ -4,12 +4,14 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+import codecs
 import os
 import tempfile
 import posixpath
 import re
 import zipfile
 from html.entities import html5 as _HTML5_ENTITIES
+from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
 _CONTAINER_NS = {"container": "urn:oasis:names:tc:opendocument:xmlns:container"}
@@ -139,7 +141,7 @@ def _qualified_tag(local_tag: str, namespace: str | None) -> str:
     return local_tag
 
 
-def _has_toc_filename_hint(document_path: str | None) -> bool:
+def is_toc_filename(document_path: str | None) -> bool:
     """Match ``toc`` or ``contents`` as a whole word of the file name.
 
     Letters must not touch the hint, so ``toc01.xhtml`` and ``book_contents.html``
@@ -166,10 +168,6 @@ def _is_toc_nav_node(node: ET.Element) -> bool:
         return True
     role_tokens = _attribute_tokens(node, "role")
     return any(hint in role_tokens for hint in _TOC_ROLE_HINTS)
-
-
-def _is_toc_document(document_path: str | None) -> bool:
-    return _has_toc_filename_hint(document_path)
 
 
 def _is_heading_like_node(node: ET.Element) -> bool:
@@ -791,6 +789,47 @@ def resolve_opf_href(opf_path: str, href: str) -> str:
     return posixpath.normpath(posixpath.join(str(opf_dir), href))
 
 
+_XML_ENCODING = re.compile(rb"""^<\?xml[^>]*\bencoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
+
+
+def _zip_member(doc_path: str, names: set[str]) -> str:
+    """The archive member for a spine href; manifest hrefs are URLs, so may be %-encoded."""
+    if doc_path in names:
+        return doc_path
+    decoded = unquote(doc_path)
+    if decoded in names:
+        return decoded
+    raise ValueError(f"EPUB spine document is missing from the archive: {doc_path}")
+
+
+def _decode_xhtml(data: bytes, member: str) -> str:
+    """Decode with the BOM or the XML declaration's encoding; UTF-8 when neither is given."""
+    for bom, name in (
+        (codecs.BOM_UTF8, "utf-8-sig"),
+        (codecs.BOM_UTF16_LE, "utf-16"),
+        (codecs.BOM_UTF16_BE, "utf-16"),
+    ):
+        if data.startswith(bom):
+            encoding = name
+            break
+    else:
+        match = _XML_ENCODING.match(data)
+        encoding = match.group(1).decode("ascii") if match else "utf-8"
+    try:
+        return data.decode(encoding)
+    except (LookupError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Cannot decode EPUB document {member} as {encoding}: {exc}") from exc
+
+
+def read_document(archive: zipfile.ZipFile, path: str) -> tuple[str, str]:
+    """(archive member, text) for a resolved package path; every reader of a book uses this.
+
+    Raises ValueError, naming the document, when it is missing or cannot be decoded.
+    """
+    member = _zip_member(path, set(archive.namelist()))
+    return member, _decode_xhtml(archive.read(member), member)
+
+
 def _is_bibliography_body(body: ET.Element) -> bool:
     """Recognize dedicated bibliography pages without classifying prose mentions."""
     semantics = body.get("{http://www.idpf.org/2007/ops}type", "").split()
@@ -849,7 +888,7 @@ def extract_translatable_segments(
     body = _find_body(root)
     if body is None or _is_bibliography_body(body):
         return []
-    is_toc_document = _is_toc_document(document_path)
+    is_toc_document = is_toc_filename(document_path)
     return _collect_translatable_block_segments(body, is_toc_document=is_toc_document)
 
 
@@ -866,7 +905,7 @@ def patch_xhtml_alternating(
             raise ValueError("translation count does not match translatable segments")
         return xhtml
 
-    is_toc_document = _is_toc_document(document_path)
+    is_toc_document = is_toc_filename(document_path)
     segments = _collect_translatable_block_segments(body, is_toc_document=is_toc_document)
     if len(segments) != len(translations):
         raise ValueError(

@@ -494,3 +494,17 @@ def test_a_title_page_marked_only_by_its_epub_type_gives_no_sentences(tmp_path: 
     judge_prompt = next(p for p in members.prompts if p.startswith("You are reviewing"))
     candidates = judge_prompt.split("CANDIDATES:\n", 1)[1].split("\n\nTABLE OF CONTENTS:", 1)[0]
     assert "on the title page" not in candidates
+
+
+@pytest.mark.parametrize(
+    "version", ["EXTRACTOR_VERSION", "RULE_VERSION", "SENTENCE_SELECTION_VERSION"]
+)
+def test_a_raised_version_misses_the_cached_glossary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    first = _run(tmp_path, FakeMembers())
+    monkeypatch.setattr(f"ai.term_panel.{version}", 99)
+    members = FakeMembers()
+
+    assert _run(tmp_path, members) != first
+    assert members.calls
