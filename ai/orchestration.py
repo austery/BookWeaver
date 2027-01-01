@@ -310,7 +310,7 @@ class TranslationOrchestrator:
                 return output_file.with_name(f"{output_file.name}.{name}")
 
             source_check = check_source((segment.id, segment.text) for segment in segments)
-            _report_source_check(source_check, artifact("source-check.json"), glossary.path)
+            _report_source_check(source_check, artifact("source-check.json"))
             glossary_plan = plan_glossary(
                 glossary_path=glossary.path,
                 requested_mode=glossary.mode,
@@ -836,16 +836,17 @@ def _format_progress_value(value: object) -> str:
     return text
 
 
-def _save_report(path: Path, report: dict[str, object], glossary_path: Path | None) -> None:
-    if glossary_path is not None and path.exists() and path.samefile(glossary_path):
-        raise FileExistsError(f"The supplied glossary is at the report's path: {path}")
+def _save_report(path: Path, report: dict[str, object]) -> None:
+    """Replace an earlier report, but never a glossary that the reader keeps under its name."""
+    if path.exists() and b'"critical_terminology"' in path.read_bytes():
+        raise FileExistsError(f"A glossary is at the report's path: {path}")
     atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2))
 
 
-def _report_source_check(check: SourceCheck, report_path: Path, glossary_path: Path | None) -> None:
+def _report_source_check(check: SourceCheck, report_path: Path) -> None:
     """Record split words and page markers before any model call. It never stops a run."""
     try:
-        _save_report(report_path, source_report(check), glossary_path)
+        _save_report(report_path, source_report(check))
     except OSError as exc:
         _log_progress("source_check_not_saved", error=type(exc).__name__)
         return
@@ -876,7 +877,7 @@ def _report_term_usage(
                 if item.id in check.segment_ids
             },
         )
-        _save_report(report_path, report, glossary_path)
+        _save_report(report_path, report)
     except (OSError, ValueError) as exc:
         _log_progress("term_usage_not_saved", error=type(exc).__name__)
         return

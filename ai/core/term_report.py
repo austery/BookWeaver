@@ -72,11 +72,21 @@ def unlisted_concepts(
     terms: Iterable[dict[str, object]],
     body: Sequence[TranslatedSegment],
     index: Sequence[TranslatedSegment],
+    rejoined: Mapping[str, str],
 ) -> list[Concept]:
     """Index headings and -ism words that recur in the body and are in no glossary entry."""
-    listed = [term_identity(str(entry.get("term", ""))) for entry in terms]
+    names = [str(entry.get("term", "")) for entry in terms]
+    listed = [(term_identity(name), term_pattern(name)) for name in names if name.strip()]
+    # A count comes from the text that shows more, because a wrong join can hide a use.
+    texts = {
+        segment.id: (segment.original, rejoined.get(segment.id, segment.original))
+        for segment in body
+    }
     doctrines = {
-        word.group().lower() for segment in body for word in _DOCTRINE.finditer(segment.original)
+        word.group().lower()
+        for versions in texts.values()
+        for text in versions
+        for word in _DOCTRINE.finditer(text)
     }
     proposed: list[tuple[str, Literal["index", "ending"]]] = [
         *((heading, "index") for heading in _index_headings(index)),
@@ -89,17 +99,19 @@ def unlisted_concepts(
     concepts: dict[tuple[str, ...], Concept] = {}
     for term, found_by in proposed:
         pattern = _concept_pattern(term)
-        name = term_identity(term)
         if any(
-            name == known or pattern.fullmatch(known) or term_pattern(known).fullmatch(name)
-            for known in listed
+            term_identity(term) == known or pattern.fullmatch(known) or written.fullmatch(term)
+            for known, written in listed
         ):
             continue
         forms: Counter[str] = Counter()
         segment_ids: list[str] = []
         lower_case = False
         for segment in body:
-            found = [match.group() for match in pattern.finditer(segment.original)]
+            found = max(
+                ([match.group() for match in pattern.finditer(text)] for text in texts[segment.id]),
+                key=len,
+            )
             if found:
                 segment_ids.append(segment.id)
                 forms.update(form.lower() for form in found)
@@ -173,8 +185,10 @@ def build_term_report(
     index: list[TranslatedSegment] = []
     for segment in translated:
         in_index = segment.id.rsplit("::", 1)[0] == index_document
-        text = rejoined.get(segment.id, segment.original)
-        (index if in_index else body).append(replace(segment, original=text))
+        if in_index:
+            index.append(replace(segment, original=rejoined.get(segment.id, segment.original)))
+        else:
+            body.append(segment)
     return {
         "summary": summary,
         "terms": [entry(item) for item in sorted(usage, key=lambda item: item.consistent)],
@@ -190,6 +204,6 @@ def build_term_report(
                     for segment_id in concept.segment_ids[:_EXAMPLES]
                 ],
             }
-            for concept in unlisted_concepts(terms, body, index)
+            for concept in unlisted_concepts(terms, body, index, rejoined)
         ],
     }

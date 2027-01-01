@@ -126,7 +126,12 @@ def test_a_term_that_only_the_joined_text_holds_is_measured() -> None:
 
 @pytest.mark.parametrize(
     "listed,heading",
-    [("data structure", "Data structures"), ("women's rights", "Women's rights")],
+    [
+        ("data structure", "Data structures"),
+        ("women's rights", "Women's rights"),
+        ("application programming interface (API)", "Application programming interfaces"),
+        ("input/output", "Input-output"),
+    ],
 )
 def test_a_listed_term_is_recognised_in_its_index_form(listed: str, heading: str) -> None:
     body = _segments("c1", *[(f"On {heading.lower()} now.", "译文")] * 3)
@@ -134,3 +139,21 @@ def test_a_listed_term_is_recognised_in_its_index_form(listed: str, heading: str
     terms: list[dict[str, object]] = [{"term": listed, "suggested_translation": "译名"}]
 
     assert build_term_report(terms, [*body, *index], index_document="ix")["unlisted_concepts"] == []
+
+
+def test_a_wrong_join_does_not_hide_a_concept() -> None:
+    body = _segments("c1", *[("Good public health care.", "译文")] * 3)
+    index = _segments("ix", ("Public health, 9", ""))
+    joined = {"c1::0": "Good public healthcare."}
+
+    report = build_term_report([], [*body, *index], index_document="ix", rejoined=joined)
+
+    assert report["unlisted_concepts"][0]["forms"] == {"public health": 3}
+
+
+def test_a_translation_that_is_only_a_slash_does_not_lose_the_report() -> None:
+    terms: list[dict[str, object]] = [{"term": "unity", "suggested_translation": "/"}]
+
+    report = build_term_report(terms, _segments("c1", ("Unity.", "统一")))
+
+    assert report["terms"][0]["missing_segments"] == ["c1::0"]

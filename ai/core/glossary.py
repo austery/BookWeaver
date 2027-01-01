@@ -166,7 +166,8 @@ class TermUsage:
         """Segments without a listed translation, then those that leave the most used one."""
         if self.consistent:
             return []
-        usual = max(self.option_counts, key=lambda option: self.option_counts[option])
+        # A translation that is only a slash leaves no option to count.
+        usual = max(self.option_counts, key=self.option_counts.__getitem__, default=None)
         varied = [
             segment_id
             for option, segment_ids in self.option_segments.items()

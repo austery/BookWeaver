@@ -243,9 +243,10 @@ def test_a_saved_glossary_keeps_its_prompt_and_the_run_reports_term_usage(tmp_pa
     assert report["summary"] == {"terms": 1, "inconsistent": 0}
 
 
+@pytest.mark.parametrize("supply", [True, False])
 @pytest.mark.parametrize("name", ["source-check.json", "term-consistency.json"])
-def test_a_report_never_replaces_the_glossary_the_reader_supplied(
-    tmp_path: Path, name: str
+def test_a_report_never_replaces_a_glossary_kept_under_its_name(
+    tmp_path: Path, name: str, supply: bool
 ) -> None:
     source = tmp_path / "book.epub"
     make_epub(source)
@@ -262,7 +263,7 @@ def test_a_report_never_replaces_the_glossary_the_reader_supplied(
         tmp_path / "out.epub",
         EpubTranslationOptions(
             config={},
-            glossary=GlossarySpec(path=supplied),
+            glossary=GlossarySpec(path=supplied if supply else None),
             resume=ResumePolicy(checkpoint_dir=supplied.parent),
         ),
         input_format="epub",
