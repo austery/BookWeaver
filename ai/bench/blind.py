@@ -6,8 +6,8 @@ outside every Git checkout.
 
 from __future__ import annotations
 
-import hashlib
 import json
+import os
 import random
 import secrets
 from collections import Counter
@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from ai.adapters.sources.epub_adapter import EpubSourceAdapter
-from ai.shared.atomic_write import atomic_write
 
 LABELS = "ABCD"
 NEITHER = "neither"
@@ -37,17 +36,24 @@ def _read_json(path: Path) -> Any:  # noqa: ANN401
         raise ValueError(f"Not valid JSON: {path} ({exc})") from exc
 
 
-def _load_version(path: Path) -> dict[str, str]:
-    """Read segment texts from a checkpoint, a bench evidence file or a plain ID-to-text map."""
+def _load_version(path: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Read segment texts from a checkpoint, a bench evidence file or a plain ID-to-text map.
+
+    Also return the source text of each segment where the file records it (bench evidence does).
+    """
     data = _read_json(path)
     try:
         if isinstance(data, list):
             # Bench evidence lists trials; the first one is the trial that the metrics describe.
-            return {item["id"]: item["translated"] for item in data[0]["translations"]}
+            items = data[0]["translations"]
+            return (
+                {item["id"]: item["translated"] for item in items},
+                {item["id"]: item["original"] for item in items},
+            )
         if "schema_version" in data:
-            return {key: record["translated"] for key, record in data["segments"].items()}
+            return {key: record["translated"] for key, record in data["segments"].items()}, {}
         if all(isinstance(text, str) for text in data.values()):
-            return data
+            return data, {}
     except (AttributeError, IndexError, KeyError, TypeError) as exc:
         raise ValueError(f"Cannot read translations from {path}") from exc
     raise ValueError(f"Cannot read translations from {path}")
@@ -70,6 +76,13 @@ def _paragraphs(texts: dict[str, str], segments: list[str], name: str) -> list[s
         if not paragraph:
             raise ValueError(f"{name} has no text for segment {segment}")
     return paragraphs
+
+
+def _create(path: Path, text: str) -> None:
+    """Write a new private file; fail if it exists, also when another run just made it."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with open(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(text)
 
 
 def _refuse_checkout(path: Path) -> None:
@@ -114,17 +127,29 @@ def build_page(
     base = manifest_path.parent
     source = EpubSourceAdapter(base / Path(manifest["source"]).expanduser())
     english = {segment.id: segment.text for segment in source.get_segments()}
-    texts = {name: _load_version(base / Path(path).expanduser()) for name, path in versions.items()}
+    loaded = {
+        name: _load_version(base / Path(path).expanduser()) for name, path in versions.items()
+    }
 
     seed = secrets.randbits(32) if seed is None else seed
     shuffle = random.Random(seed).shuffle
+    seen: set[str] = set()
     page_excerpts = []
     key_excerpts = []
     for excerpt in excerpts:
         if not isinstance(excerpt, dict):
             raise ValueError("Each excerpt must be a JSON object")
         segments = _strings(excerpt.get("segments"), "Excerpt segments")
-        columns = {name: _paragraphs(texts[name], segments, name) for name in versions}
+        if repeated := seen & set(segments):
+            raise ValueError(f"Segment {min(repeated)} is in two excerpts")
+        seen |= set(segments)
+        source_text = _paragraphs(english, segments, "The source")
+        columns = {}
+        for name, (texts, originals) in loaded.items():
+            columns[name] = _paragraphs(texts, segments, name)
+            for segment, paragraph in zip(segments, source_text, strict=True):
+                if segment in originals and " ".join(originals[segment].split()) != paragraph:
+                    raise ValueError(f"{name} translated another source text for {segment}")
         for one, other in combinations(versions, 2):
             if columns[one] == columns[other]:
                 raise ValueError(f"{one} and {other} are identical in excerpt {segments[0]}")
@@ -132,7 +157,7 @@ def build_page(
         shuffle(order)
         page_excerpts.append(
             {
-                "english": _paragraphs(english, segments, "The source"),
+                "english": source_text,
                 "options": [{"name": name, "text": columns[name]} for name in order],
                 "segments": segments,
             }
@@ -145,16 +170,15 @@ def build_page(
         "reference": reference,
         "note": str(manifest.get("note", "")),
     }
-    content = json.dumps([seed, shared, page_excerpts], ensure_ascii=False)
-    session = hashlib.sha256(content.encode()).hexdigest()[:12]
+    # Random even for a repeated seed: the browser stores the choices under this name.
+    session = secrets.token_hex(6)
     data = json.dumps({"session": session, **shared, "excerpts": page_excerpts}, ensure_ascii=False)
     template = files("ai.bench").joinpath("blind.html").read_text(encoding="utf-8")
     # "<" never ends the script element early, whatever the book says.
     page = template.replace(_DATA_MARK, data.replace("<", "\\u003c"))
     key = {"kind": _KEY, "session": session, "seed": seed, **shared, "excerpts": key_excerpts}
-    # atomic_write creates its files with mode 0600.
-    atomic_write(key_path, json.dumps(key, ensure_ascii=False, indent=2) + "\n")
-    atomic_write(output, page)
+    _create(key_path, json.dumps(key, ensure_ascii=False, indent=2) + "\n")
+    _create(output, page)
     characters = sum(
         len(paragraph)
         for excerpt in page_excerpts
@@ -251,7 +275,7 @@ def _book_report(
                 if answer["recognised"] & set(pair):
                     tally["recognised"] += 1
                 elif len(chosen) == 1:
-                    tally[chosen.pop()] += 1
+                    tally["first" if pair[0] in chosen else "second"] += 1
                 else:
                     tally["tie" if chosen else "neither"] += 1
     total = sum(counts[name] for name in ("best", NEITHER, SKIP, "unread"))
@@ -271,7 +295,7 @@ def _book_report(
             f"{name} (reference)" if name in references else name for name in (one, other)
         )
         lines.append(
-            f"| {named} | {tally[one]} | {tally[other]} | {tally['tie']} "
+            f"| {named} | {tally['first']} | {tally['second']} | {tally['tie']} "
             f"| {tally['neither']} | {tally['recognised']} |"
         )
     if reasons:

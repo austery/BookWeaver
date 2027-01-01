@@ -84,7 +84,9 @@ The manifest is a local file. Relative paths start at its folder:
 
 A version is a translation checkpoint, a benchmark evidence file (its first trial is used)
 or a plain map from segment ID to text. The plain map suits a published translation that
-was aligned by hand. `reference` marks such a version; it is a comparison point, not an
+was aligned by hand. Only an evidence file records its source text, and the command checks
+it against the book; for the other two, make sure that the segment IDs belong to this EPUB.
+`reference` marks such a version; it is a comparison point, not an
 answer key. Record known differences other than the one under test in `note`.
 
 One page holds at most three excerpts unless `--limit` says otherwise. The command prints

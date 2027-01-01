@@ -113,29 +113,39 @@ const make = (tag, text, className) => {
 let state = {
   at: 0,
   revealed: false,
-  answers: data.excerpts.map(() => ({ choice: null, recognised: [], reasons: [], english: false })),
+  answers: data.excerpts.map(() => ({ choice: null, recognised: [], reasons: [], english: false, seen: false })),
 };
-try {
-  state = JSON.parse(localStorage.getItem(STORE)) || state;
-} catch { $("problem").hidden = false; }
-
+// Another tab of this page may hold newer answers, so read them back before every change.
+function sync() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORE));
+    if (stored) Object.assign(state, { answers: stored.answers, revealed: stored.revealed });
+  } catch { $("problem").hidden = false; }
+}
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch { $("problem").hidden = false; }
 }
+try { state.at = JSON.parse(localStorage.getItem(STORE))?.at ?? 0; } catch { /* sync reports it */ }
+sync();
+addEventListener("storage", () => { sync(); render(); });
 const toggled = (list, item) =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item].sort();
 function change(edit) {
-  if (state.revealed) return;
+  sync();
+  if (state.revealed) return render();
   edit(state.answers[state.at]);
   save();
   render();
 }
+// A choice made or changed after a look at the English counts as informed by it.
 const pick = (label) => change((answer) => {
+  answer.english = answer.seen;
   const best = toggled(Array.isArray(answer.choice) ? answer.choice : [], label);
   answer.choice = best.length ? best : null;
 });
 const pickWhole = (value) => change((answer) => {
+  answer.english = answer.seen;
   answer.choice = answer.choice === value ? null : value;
 });
 function prose(paragraphs, className) {
@@ -202,7 +212,8 @@ function exportText() {
   return JSON.stringify({
     kind: "blind-reading-result",
     session: data.session,
-    answers: state.answers.map((answer) => (answer.choice ? answer : null)),
+    answers: state.answers.map(({ choice, recognised, reasons, english }) =>
+      choice ? { choice, recognised, reasons, english } : null),
   });
 }
 function showResult() {
@@ -250,10 +261,10 @@ $("skip").addEventListener("click", () => pickWhole("skip"));
 $("english").addEventListener("click", () => {
   const box = $("english-box");
   box.hidden = !box.hidden;
-  // Only a look before the choice can influence it.
-  change((answer) => { if (!box.hidden && !answer.choice) answer.english = true; });
+  change((answer) => { if (!box.hidden) answer.seen = true; });
 });
 function move(step) {
+  sync();
   state.at += step;
   save();
   showExcerpt();
@@ -262,15 +273,17 @@ function move(step) {
 $("previous").addEventListener("click", () => move(-1));
 $("next").addEventListener("click", () => move(1));
 $("reveal").addEventListener("click", () => {
-  state.revealed = true;
+  sync();
+  state.revealed = state.answers.every((answer) => answer.choice);
   save();
   render();
   scrollTo(0, 0);
 });
 $("copy").addEventListener("click", async () => {
+  let copied = true;
   try { await navigator.clipboard.writeText($("export").value); }
-  catch { $("export").select(); document.execCommand("copy"); }
-  $("copied").textContent = "已复制";
+  catch { $("export").select(); copied = document.execCommand("copy"); }
+  $("copied").textContent = copied ? "已复制" : "复制失败，请手动复制下面的文字";
 });
 $("download").addEventListener("click", () => {
   const link = make("a");

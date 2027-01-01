@@ -16,13 +16,14 @@ from tests.unit.test_orchestration import make_epub
 @pytest.fixture
 def manifest(tmp_path: Path) -> Path:
     make_epub(tmp_path / "book.epub")
-    segment = EpubSourceAdapter(tmp_path / "book.epub").get_segments()[0].id
+    first = EpubSourceAdapter(tmp_path / "book.epub").get_segments()[0]
+    segment = first.id
     (tmp_path / "plain.json").write_text(json.dumps({segment: "甲</script>文"}))
     (tmp_path / "checkpoint.json").write_text(
         json.dumps({"schema_version": 2, "segments": {segment: {"translated": "乙文"}}})
     )
     trials = [
-        {"translations": [{"id": segment, "original": "x", "translated": text}]}
+        {"translations": [{"id": segment, "original": first.text, "translated": text}]}
         for text in ("丙文", "另一次")
     ]
     (tmp_path / "evidence.json").write_text(json.dumps(trials))
@@ -113,12 +114,18 @@ def test_order_depends_on_the_seed_and_can_be_repeated(manifest: Path) -> None:
     orders = [order(f"{seed}.html", seed) for seed in range(30)]
     assert len(set(orders)) == 6
     assert order("again.html", 7) == orders[7]
+    sessions = {
+        json.loads((manifest.parent / f"{name}.key.json").read_text())["session"]
+        for name in ("7", "again")
+    }
+    assert len(sessions) == 2
 
 
 def test_build_refuses_unusable_input(manifest: Path) -> None:
     root = manifest.parent
     page = root / "page.html"
-    segment = json.loads(manifest.read_text())["excerpts"][0]
+    original = json.loads(manifest.read_text())
+    segment, versions = original["excerpts"][0], original["versions"]
 
     _edit(manifest, excerpts=[segment] * 4)
     with pytest.raises(ValueError, match="the limit is 3"):
@@ -128,6 +135,16 @@ def test_build_refuses_unusable_input(manifest: Path) -> None:
         build_page(manifest, page)
     _edit(manifest, excerpts=[segment], versions={"a": "plain.json", "published": "plain.json"})
     with pytest.raises(ValueError, match="identical"):
+        build_page(manifest, page)
+    _edit(manifest, excerpts=[segment, segment], versions=versions)
+    with pytest.raises(ValueError, match="in two excerpts"):
+        build_page(manifest, page)
+    evidence = root / "evidence.json"
+    trials = json.loads(evidence.read_text())
+    trials[0]["translations"][0]["original"] = "Another sentence."
+    evidence.write_text(json.dumps(trials))
+    _edit(manifest, excerpts=[segment])
+    with pytest.raises(ValueError, match="another source text"):
         build_page(manifest, page)
     assert not page.exists()
 
@@ -175,6 +192,15 @@ def test_a_recognised_version_leaves_only_its_own_pairs(tmp_path: Path) -> None:
     )
     assert "| new / old | 1 | 0 | 0 | 0 | 0 |" in text
     assert "| new / published (reference) | 0 | 0 | 0 | 0 | 1 |" in text
+
+
+def test_version_names_cannot_collide_with_the_tally(tmp_path: Path) -> None:
+    text = _report(
+        tmp_path,
+        _key("one", [["neither", "tie"]]),
+        _result("one", [_answer(["B"])]),
+    )
+    assert "| neither / tie | 0 | 1 | 0 | 0 | 0 |" in text
 
 
 @pytest.mark.parametrize(
