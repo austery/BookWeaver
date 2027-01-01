@@ -121,6 +121,14 @@ _PROSE = "The state is a body of law that binds all of its members."
         ("import numpy as np", "import numpy as np", True),
         ("size = 1  # the size of a page", "size = 1  # the size of a page", True),
         ("Call close() to end the session.", "Call close() to end the session.", True),
+        ("The garden gate is open.", "garbage", False),
+        ("There is a gap.", "门", False),  # Four words, with "a".
+        ("The Lion, the Witch and the Wardrobe", "The Lion, the Witch and the Wardrobe", True),
+        ("for a in items:", "for a in items:", True),
+        ("if value is not None:", "if value is not None:", True),
+        ("If the state is free:", "garbage", False),
+        ("* The size of this page.", "* The size of this page.", True),  # Block comment.
+        ("* The size of this page.", "*", False),
     ],
 )
 def test_untranslated_prose(source: str, target: str, passed: bool) -> None:

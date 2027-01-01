@@ -117,9 +117,7 @@ def test_changed_source_content_invalidates_approval(
     assert not requests
 
 
-def test_suite_indexes_select_individual_spine_items(
-    checkout: Path, requests: list[tuple[str, str]]
-) -> None:
+def _add_second_chapter(checkout: Path) -> None:
     book = checkout / "sample.epub"
     with ZipFile(book) as archive:
         contents = {name: archive.read(name) for name in archive.namelist()}
@@ -138,6 +136,12 @@ def test_suite_indexes_select_individual_spine_items(
         for name, body in contents.items():
             archive.writestr(name, body)
     (checkout / "bench/suites/smoke.json").write_text('{"political-thinking":[1,0]}')
+
+
+def test_suite_indexes_select_individual_spine_items(
+    checkout: Path, requests: list[tuple[str, str]]
+) -> None:
+    _add_second_chapter(checkout)
     path, approval = _plan(checkout)
     _run(checkout, path, approval)
     book_requests = [prompt for _, prompt in requests if "The moon rose" in prompt]
@@ -413,3 +417,29 @@ def test_interrupt_keeps_the_metrics_of_finished_trials(
         assert row["pass@1"] is True
         assert row["pass^k"] is False
         assert row["completed_trials"] == 1
+
+
+def test_interrupt_during_a_write_keeps_the_trial_and_names_missing_chapters(
+    checkout: Path, requests: list[tuple[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _add_second_chapter(checkout)
+    path, approval = _plan(checkout)
+    write_json = runner._write_json
+    interrupted = []
+
+    def interrupt_first_metrics(target: Path, data: object) -> None:
+        if target.parent.name == "results" and not interrupted:
+            interrupted.append(target)
+            raise KeyboardInterrupt
+        write_json(target, data)
+
+    monkeypatch.setattr(runner, "_write_json", interrupt_first_metrics)
+    with pytest.raises(SystemExit) as exited:
+        _run(checkout, path, approval)
+    assert exited.value.code == 130
+    (report,) = (checkout / "bench/results").glob("*.json")
+    metrics = json.loads(report.read_text())
+    (row,) = metrics["chapters"]
+    assert row["completed_trials"] == 1
+    assert len(metrics["chapters_not_run"]) == 1
+    assert row["chapter_id"] not in metrics["chapters_not_run"]

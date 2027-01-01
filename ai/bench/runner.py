@@ -323,17 +323,25 @@ def _run_chapter(
             "translations": [asdict(item) for item in translated],
         }
     )
-    _write_json(arm.directory / f"chapter-{index}.json", results.trials)
+    _write_evidence(arm, index)
     return terminal
 
 
+def _write_evidence(arm: _Arm, index: int) -> None:
+    _write_json(arm.directory / f"chapter-{index}.json", arm.chapters[index].trials)
+
+
 def _metrics(arm: _Arm, chapters: list[Chapter], shared: dict[str, Any]) -> dict[str, Any]:
+    finished = {index: results for index, results in arm.chapters.items() if results.trials}
     return {
         **shared,
         "runtime": arm.pins["runtime"],
         "model": arm.pins["model"],
         "prompt_sha256": arm.pins["prompt"]["prompt_sha256"],
         "segmenter_version": arm.pins["design"]["segmenter_version"],
+        "chapters_not_run": [
+            chapter.id for index, chapter in enumerate(chapters) if index not in finished
+        ],
         "chapters": [
             {
                 "chapter_id": chapters[index].id,
@@ -345,7 +353,7 @@ def _metrics(arm: _Arm, chapters: list[Chapter], shared: dict[str, Any]) -> dict
                 "metrics": results.metrics,
                 "private_evidence_path": f"runs/{arm.directory.name}/chapter-{index}.json",
             }
-            for index, results in sorted(arm.chapters.items())
+            for index, results in sorted(finished.items())
         ],
     }
 
@@ -478,6 +486,13 @@ def run_plan(
             if budget.budget_exhausted or stopped is not None:
                 break
     except KeyboardInterrupt:
+        # The interruption may have hit a write, so save every ended trial again.
+        for arm in arms:
+            ended = [index for index, results in arm.chapters.items() if results.trials]
+            for index in ended:
+                _write_evidence(arm, index)
+            if ended:
+                _publish(arm, chapters, shared, validator)
         saved = [str(arm.result_path) for arm in arms if arm.result_path.exists()]
         print(
             f"bookweaver bench: interrupted. Metrics saved: {', '.join(saved) or 'none'}",

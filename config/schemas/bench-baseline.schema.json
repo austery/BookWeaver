@@ -51,6 +51,14 @@
         "$ref": "#/$defs/chapter"
       },
       "minItems": 1
+    },
+    "chapters_not_run": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Planned chapters without a trial that ended, because the run stopped early.",
+      "items": {
+        "$ref": "#/$defs/id"
+      }
     }
   },
   "required": [

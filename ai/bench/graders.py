@@ -22,11 +22,22 @@ _ARTIFACT_REFERENCE = re.compile(
 )
 
 # Signs of source code, where unchanged text is a correct translation.
-_CODE = re.compile(r"[{}]|;\s*$|\w\(|\s[=<>!]?=\s|(?<!:)//|/\*|^\s*#", re.MULTILINE)
-_LOWERCASE_WORD = re.compile(r"(?<![\w./])[a-z]{2,}(?![\w/])")
-# No word here is also a common keyword in code.
+_CODE = re.compile(
+    r"[{}]|;\s*$|\w\(|\s[=<>!]?=\s|(?<!:)//|/\*|^\s*#"
+    r"|^\s*(?:for|if|elif|while|assert|return)\s+[\w.]+\s+(?:not\s+in|in|is\s+not|is)\s+[\w.]+:?\s*$",
+    re.MULTILINE,
+)
+# A line inside a block comment. A footnote can look the same, so only an exact copy is exempt.
+_COMMENT_LINE = re.compile(r"\s*\*\s")
+_LOWERCASE_WORD = re.compile(r"(?<![\w./])(?:a|[a-z]{2,})(?![\w/])")
 _FUNCTION_WORD = re.compile(
-    r"\b(?:the|a|an|of|to|that|this|it|its|was|were|are|be|which|his|her|their|they|we|you|have|has)\b"
+    r"\b(?:the|an?(?=\s)|of|to|that|this|it|its|is|was|were|are|be|which|his|her|their|they|we|you"
+    r"|have|has)\b",
+    re.IGNORECASE,
+)
+# Words that stay lowercase in a title, such as "The Lion, the Witch and the Wardrobe".
+_TITLE_WORDS = frozenset(
+    "a an the and but or nor of in on to for from by at as with into over".split()
 )
 
 
@@ -118,11 +129,14 @@ def grade_omission(
     )
 
 
-def _prose_words(source: str) -> int:
+def _prose_words(source: str, target: str) -> int:
     """Count lowercase words in an English sentence; 0 for code, names and bare titles."""
     if _CODE.search(source) or not _FUNCTION_WORD.search(source):
         return 0
-    return len(_LOWERCASE_WORD.findall(source))
+    if _COMMENT_LINE.match(source) and source.split() == target.split():
+        return 0
+    words = _LOWERCASE_WORD.findall(source)
+    return 0 if _TITLE_WORDS.issuperset(words) else len(words)
 
 
 def grade_untranslated_english(
@@ -155,7 +169,7 @@ def grade_untranslated_english(
         min_density = density if min_density is None else min(min_density, density)
         low_density = density < config.min_cjk_density
         low_density_count += low_density
-        prose_words = _prose_words(segment.original)
+        prose_words = _prose_words(segment.original, target)
         if (
             prose_words >= config.min_prose_words
             and cjk < prose_words * config.min_cjk_per_prose_word

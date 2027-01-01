@@ -63,8 +63,9 @@ trials to pass. Failure classes include contributing failures from later trials
 and from requests that recovered after splitting.
 
 The runner updates the metrics file after every chapter trial, so Ctrl-C or a
-crash keeps the trials that ended. `completed_trials` below `repeat` marks an
-incomplete run. It cannot be resumed.
+crash keeps the trials that ended. A run is incomplete if
+`completed_trials` is below `repeat` for a chapter, or if `chapters_not_run`
+lists a chapter. An incomplete run cannot be resumed.
 
 The checks find missing, untranslated and badly formatted text. They do not
 find a fluent translation that says something else, so a pass is not evidence
