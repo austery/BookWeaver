@@ -16,6 +16,7 @@ from ai.orchestration import (
     GlossarySpec,
     ModelSpec,
     QualityPolicy,
+    ResumePolicy,
     TranslationOrchestrator,
 )
 from ai.ports.provider import ITranslationProvider
@@ -242,9 +243,43 @@ def test_a_saved_glossary_keeps_its_prompt_and_the_run_reports_term_usage(tmp_pa
     assert report["summary"] == {"terms": 1, "inconsistent": 0}
 
 
+@pytest.mark.parametrize("name", ["source-check.json", "term-consistency.json"])
+def test_a_report_never_replaces_the_glossary_the_reader_supplied(
+    tmp_path: Path, name: str
+) -> None:
+    source = tmp_path / "book.epub"
+    make_epub(source)
+    supplied = tmp_path / "checkpoint" / name
+    supplied.parent.mkdir()
+    supplied.write_text(
+        '{"critical_terminology": [{"term": "garden", "suggested_translation": "花园"}]}',
+        encoding="utf-8",
+    )
+    before = supplied.read_bytes()
+
+    TranslationOrchestrator(provider_factory=RecordingFactory()).translate(
+        source,
+        tmp_path / "out.epub",
+        EpubTranslationOptions(
+            config={},
+            glossary=GlossarySpec(path=supplied),
+            resume=ResumePolicy(checkpoint_dir=supplied.parent),
+        ),
+        input_format="epub",
+    )
+
+    assert supplied.read_bytes() == before
+
+
 def test_source_damage_is_reported_and_reaches_the_model_unchanged(tmp_path: Path) -> None:
     source = tmp_path / "book.epub"
-    make_epub(source, paragraphs=["[26 notes] Renaissance human ism.", "On humanism."])
+    make_epub(
+        source,
+        paragraphs=[
+            "[26 notes] Renaissance human ism.",
+            'On humanism.<sup><a href="#n1">1</a></sup>',
+        ],
+    )
     factory = RecordingFactory()
 
     TranslationOrchestrator(provider_factory=factory).translate(

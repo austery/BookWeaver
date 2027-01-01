@@ -44,6 +44,7 @@ def test_a_word_cut_by_a_hyphen_or_around_a_page_marker_is_found() -> None:
 
 def test_a_possessive_matches_the_plain_word() -> None:
     assert _found("His moth er's house.", "A mother.") == [("moth er's", "mother's")]
+    assert _found("Under Len in's rule.", "Lenin spoke in it, in all.") == [("Len in's", "Lenin's")]
 
 
 def test_page_markers_are_found_and_citations_are_not() -> None:

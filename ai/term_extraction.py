@@ -37,6 +37,11 @@ from ai.glossary_extractor import (
     extract_glossary_from_epub,
     is_usable_glossary,
 )
+
+# Re-exported for ai.orchestration, which reaches the extractor only through here (tach).
+from ai.glossary_extractor import (
+    index_document as index_document,
+)
 from ai.model_profiles import resolve_profile
 from ai.ports.model import ResolvedModel
 from ai.ports.provider import ITranslationProvider

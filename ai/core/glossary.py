@@ -194,14 +194,20 @@ def terms_with_a_slash(data: dict[str, object]) -> list[str]:
 
 
 def measure_term_usage(
-    terms: Iterable[dict[str, object]], translated: Iterable[TranslatedSegment]
+    terms: Iterable[dict[str, object]],
+    translated: Iterable[TranslatedSegment],
+    rejoined: Mapping[str, str] | None = None,
 ) -> list[TermUsage]:
     """Count the translations used for each term across the translated segments.
+
+    ``rejoined`` holds the text of segments whose split words were joined. A term counts when it
+    stands in either text, because a wrong join must not hide a segment.
 
     This is a signal, not a verdict: a sound rewording counts as missing, and a
     part of a compound translation can count as another option.
     """
     segments = list(translated)
+    joined = rejoined or {}
     entries = list(terms)
     # In a tiered glossary a term without a tier is fixed (SPEC-028 §3.5); an untiered glossary
     # keeps the old counting, where alternatives are acceptable choices.
@@ -213,7 +219,11 @@ def measure_term_usage(
         term = str(entry["term"]).strip()
         translation = str(entry["suggested_translation"]).strip()
         pattern = term_pattern(term)
-        matched = [segment for segment in segments if pattern.search(segment.original)]
+        matched = [
+            segment
+            for segment in segments
+            if pattern.search(segment.original) or pattern.search(joined.get(segment.id, ""))
+        ]
         tier = entry.get("tier")
         fixed = tier == "fixed" or (tiered and tier is None)
         # A fixed term must use its own translation; its alternatives then count as missing.

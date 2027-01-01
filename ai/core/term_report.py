@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
 from ai.core.glossary import TermUsage, measure_term_usage, term_identity, term_pattern
@@ -20,7 +20,7 @@ _EXAMPLES = 3
 _MAX_WORDS = 4
 # An index entry up to its first comma, bracket or page: "Humanism, 37", "city-state, Greek, 9".
 # A heading with only subentries has no page of its own: "Justice".
-_INDEX_HEADING = re.compile(r"\s*([^,;:()\d]+?)\s*(?:$|[,;:(\d])")
+_INDEX_HEADING = re.compile(r"\s*([^\s,;:()\d][^,;:()\d]*?)\s*(?:$|[,;:(\d])")
 # An index that starts this share of its entries with a capital keeps lower case for subentries.
 _CAPITALISED_INDEX = 0.2
 # A doctrine and its relatives are one concept: humanism, humanist, humanistic.
@@ -29,7 +29,7 @@ _NOT_DOCTRINES = frozenset(
     "antagonism criticism journalism mechanism metabolism optimism organism pessimism tourism".split()
 )
 _EDGE_WORDS = frozenset(
-    "a among an and as at by for from in into its of on or see the their to versus vs with".split()
+    "a among an and as at by for from in index into its of on or see the their to versus vs with".split()
 )
 
 
@@ -89,7 +89,11 @@ def unlisted_concepts(
     concepts: dict[tuple[str, ...], Concept] = {}
     for term, found_by in proposed:
         pattern = _concept_pattern(term)
-        if any(pattern.fullmatch(name) for name in listed):
+        name = term_identity(term)
+        if any(
+            name == known or pattern.fullmatch(known) or term_pattern(known).fullmatch(name)
+            for known in listed
+        ):
             continue
         forms: Counter[str] = Counter()
         segment_ids: list[str] = []
@@ -109,10 +113,17 @@ def unlisted_concepts(
     return sorted(concepts.values(), key=lambda item: (-len(item.segment_ids), item.term))
 
 
-def _passage(segment: TranslatedSegment, pattern: re.Pattern[str]) -> dict[str, str]:
-    """The source sentences that hold the term, beside the whole translated segment."""
-    sentences = _SENTENCE_END.split(segment.original)
-    holding = [sentence for sentence in sentences if pattern.search(sentence)]
+def _passage(
+    segment: TranslatedSegment, pattern: re.Pattern[str], rejoined: Mapping[str, str]
+) -> dict[str, str]:
+    """The source sentences that hold the term, beside the whole translated segment.
+
+    The book's own text is shown, unless only the text with split words joined holds the term.
+    """
+    for text in (segment.original, rejoined.get(segment.id, "")):
+        holding = [part for part in _SENTENCE_END.split(text) if pattern.search(part)]
+        if holding:
+            break
     return {
         "segment_id": segment.id,
         "source": " … ".join(holding) or segment.original,
@@ -125,9 +136,11 @@ def build_term_report(
     translated: Sequence[TranslatedSegment],
     *,
     index_document: str | None = None,
+    rejoined: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """The contents of ``term-consistency.json``."""
-    usage = measure_term_usage(terms, translated)
+    rejoined = rejoined or {}
+    usage = measure_term_usage(terms, translated, rejoined)
     by_id = {segment.id: segment for segment in translated}
     # SPEC-028 §3.5: only fixed drift is a problem. Without tiers the summary keeps its shape.
     tiered = any(item.tier is not None for item in usage)
@@ -151,7 +164,8 @@ def build_term_report(
         else:
             pattern = term_pattern(item.term)
             fields["review"] = [
-                _passage(by_id[segment_id], pattern) for segment_id in item.segments_to_review
+                _passage(by_id[segment_id], pattern, rejoined)
+                for segment_id in item.segments_to_review
             ]
         return fields
 
@@ -159,7 +173,8 @@ def build_term_report(
     index: list[TranslatedSegment] = []
     for segment in translated:
         in_index = segment.id.rsplit("::", 1)[0] == index_document
-        (index if in_index else body).append(segment)
+        text = rejoined.get(segment.id, segment.original)
+        (index if in_index else body).append(replace(segment, original=text))
     return {
         "summary": summary,
         "terms": [entry(item) for item in sorted(usage, key=lambda item: item.consistent)],
@@ -171,7 +186,7 @@ def build_term_report(
                 "forms": concept.forms,
                 "segment_ids": concept.segment_ids,
                 "examples": [
-                    _passage(by_id[segment_id], _concept_pattern(concept.term))
+                    _passage(by_id[segment_id], _concept_pattern(concept.term), rejoined)
                     for segment_id in concept.segment_ids[:_EXAMPLES]
                 ],
             }

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from ai.core.term_report import build_term_report
 from ai.ports.source import TranslatedSegment
 
@@ -96,3 +98,39 @@ def test_an_everyday_word_in_ism_is_not_a_doctrine() -> None:
     body = _segments("c1", *[("The mechanism works.", "机制")] * 3)
 
     assert build_term_report([], body)["unlisted_concepts"] == []
+
+
+def test_a_wrong_join_does_not_hide_a_missing_translation() -> None:
+    terms: list[dict[str, object]] = [{"term": "white space", "suggested_translation": "空白"}]
+    segments = _segments("c1", ("Use white space.", "留些地方。"), ("Hum an white space.", "空白"))
+
+    report = build_term_report(
+        terms, segments, rejoined={"c1::0": "Use whitespace.", "c1::1": "Human white space."}
+    )
+
+    assert report["terms"][0]["missing_segments"] == ["c1::0"]
+    assert report["terms"][0]["review"][0]["source"] == "Use white space."
+
+
+def test_a_term_that_only_the_joined_text_holds_is_measured() -> None:
+    terms: list[dict[str, object]] = [{"term": "humanism", "suggested_translation": "人文主义"}]
+
+    report = build_term_report(
+        terms, _segments("c1", ("On human ism.", "论人道主义")), rejoined={"c1::0": "On humanism."}
+    )
+
+    assert report["terms"][0]["review"] == [
+        {"segment_id": "c1::0", "source": "On humanism.", "translation": "论人道主义"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "listed,heading",
+    [("data structure", "Data structures"), ("women's rights", "Women's rights")],
+)
+def test_a_listed_term_is_recognised_in_its_index_form(listed: str, heading: str) -> None:
+    body = _segments("c1", *[(f"On {heading.lower()} now.", "译文")] * 3)
+    index = _segments("ix", (f"{heading}, 9", ""), (" 123", ""), ("Index", ""))
+    terms: list[dict[str, object]] = [{"term": listed, "suggested_translation": "译名"}]
+
+    assert build_term_report(terms, [*body, *index], index_document="ix")["unlisted_concepts"] == []

@@ -58,6 +58,7 @@ from ai.prompt_preparation import PromptPreparation
 from ai.term_extraction import (
     announce_extraction,
     extract_glossary,
+    index_document,
     panel_term_limits,
     plan_glossary,
     report_reuse,
@@ -70,7 +71,6 @@ from ai.core.engine import EngineConfig, TranslationEngine
 from ai.core.glossary import GlossaryManager
 from ai.core.source_checks import SourceCheck, check_source, source_report
 from ai.core.term_report import build_term_report
-from ai.glossary_extractor import index_document
 
 # TranslationError is re-exported for ai.cli, which may import only this module (tach).
 from ai.ports.provider import ITranslationProvider, TranslationError as TranslationError
@@ -310,7 +310,7 @@ class TranslationOrchestrator:
                 return output_file.with_name(f"{output_file.name}.{name}")
 
             source_check = check_source((segment.id, segment.text) for segment in segments)
-            _report_source_check(source_check, artifact("source-check.json"))
+            _report_source_check(source_check, artifact("source-check.json"), glossary.path)
             glossary_plan = plan_glossary(
                 glossary_path=glossary.path,
                 requested_mode=glossary.mode,
@@ -453,12 +453,13 @@ class TranslationOrchestrator:
                     [
                         TranslatedSegment(
                             segment.id,
-                            source_check.rejoined(segment.id, segment.text),
+                            segment.text,
                             translated_text[segment.id],
                         )
                         for segment in segments
                         if segment.id in translated_text
                     ],
+                    source_check,
                     artifact("term-consistency.json"),
                 )
             if warning_log is not None:
@@ -835,11 +836,16 @@ def _format_progress_value(value: object) -> str:
     return text
 
 
-def _report_source_check(check: SourceCheck, report_path: Path) -> None:
+def _save_report(path: Path, report: dict[str, object], glossary_path: Path | None) -> None:
+    if glossary_path is not None and path.exists() and path.samefile(glossary_path):
+        raise FileExistsError(f"The supplied glossary is at the report's path: {path}")
+    atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2))
+
+
+def _report_source_check(check: SourceCheck, report_path: Path, glossary_path: Path | None) -> None:
     """Record split words and page markers before any model call. It never stops a run."""
-    report = source_report(check)
     try:
-        atomic_write(report_path, json.dumps(report, ensure_ascii=False, indent=2))
+        _save_report(report_path, source_report(check), glossary_path)
     except OSError as exc:
         _log_progress("source_check_not_saved", error=type(exc).__name__)
         return
@@ -855,6 +861,7 @@ def _report_term_usage(
     glossary_path: Path,
     epub_path: Path,
     translated: Sequence[TranslatedSegment],
+    check: SourceCheck,
     report_path: Path,
 ) -> None:
     """Record how each term was translated. A finished book never fails for this report."""
@@ -863,8 +870,13 @@ def _report_term_usage(
             GlossaryManager.from_json_file(glossary_path).terms,
             translated,
             index_document=index_document(epub_path),
+            rejoined={
+                item.id: check.rejoined(item.id, item.original)
+                for item in translated
+                if item.id in check.segment_ids
+            },
         )
-        atomic_write(report_path, json.dumps(report, ensure_ascii=False, indent=2))
+        _save_report(report_path, report, glossary_path)
     except (OSError, ValueError) as exc:
         _log_progress("term_usage_not_saved", error=type(exc).__name__)
         return

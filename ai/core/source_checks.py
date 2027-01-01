@@ -10,6 +10,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 
 # "[26 notes]" and "[page 26]". A bare "[26]" can be a citation, so it is left alone.
 _PAGE_MARKER = re.compile(r"\[\s*(?:\d+\s+notes?|(?:page|pg\.?|p\.)\s*\d+)\s*\]", re.IGNORECASE)
@@ -35,6 +36,10 @@ class SourceCheck:
     split_words: list[SourceFault]
     page_markers: list[SourceFault]
 
+    @cached_property
+    def segment_ids(self) -> set[str]:
+        return {fault.segment_id for fault in (*self.split_words, *self.page_markers)}
+
     def rejoined(self, segment_id: str, text: str) -> str:
         """The segment with split words joined and page markers removed."""
         faults = [
@@ -53,7 +58,7 @@ class SourceCheck:
 
 
 def _bare(word: str) -> str:
-    """The form to count: lower case, without a possessive ending."""
+    """The form to look up: lower case, without a possessive ending."""
     return re.sub(r"['’]s$", "", word.lower())
 
 
@@ -67,15 +72,15 @@ def _neighbours(text: str) -> Iterator[tuple[re.Match[str], re.Match[str]]]:
             yield first, second
 
 
-def _could_join(first: str, second: str, known: Counter[str]) -> bool:
-    joined = _bare(first + second)
+def _could_join(first: str, second: str, whole: Counter[str]) -> bool:
+    joined = first + second
     return (
         len(first) >= 2
         and len(joined) >= _MIN_JOINED
         and first.lower() not in _COMPOUND_FIRST
         # A capital starts a new name, except in a line of capitals.
         and (second.islower() or (first.isupper() and second.isupper()))
-        and known[joined] > 0
+        and whole[_bare(joined)] > 0
     )
 
 
@@ -88,13 +93,16 @@ def check_source(segments: Iterable[tuple[str, str]]) -> SourceCheck:
     missed, and so is one cut after its first letter.
     """
     texts = list(segments)
-    known = Counter(_bare(word.group()) for _, text in texts for word in _WORD.finditer(text))
+    known = Counter(word.group().lower() for _, text in texts for word in _WORD.finditer(text))
+    whole: Counter[str] = Counter()
+    for word, count in known.items():
+        whole[_bare(word)] += count
     pieces: Counter[str] = Counter()
     candidates: list[tuple[str, str, re.Match[str], re.Match[str]]] = []
     for segment_id, text in texts:
         for first, second in _neighbours(text):
-            if _could_join(first.group(), second.group(), known):
-                pieces.update((_bare(first.group()), _bare(second.group())))
+            if _could_join(first.group(), second.group(), whole):
+                pieces.update((first.group().lower(), second.group().lower()))
                 candidates.append((segment_id, text, first, second))
 
     def is_fragment(word: str) -> bool:
@@ -102,7 +110,7 @@ def check_source(segments: Iterable[tuple[str, str]]) -> SourceCheck:
 
     split_words: list[SourceFault] = []
     for segment_id, text, first, second in candidates:
-        if not (is_fragment(_bare(first.group())) or is_fragment(_bare(second.group()))):
+        if not (is_fragment(first.group().lower()) or is_fragment(second.group().lower())):
             continue
         previous = split_words[-1] if split_words else None
         if previous and previous.segment_id == segment_id and previous.end > first.start():
@@ -121,12 +129,11 @@ def check_source(segments: Iterable[tuple[str, str]]) -> SourceCheck:
 
 def source_report(check: SourceCheck) -> dict[str, object]:
     """The contents of ``source-check.json``."""
-    faults = [*check.split_words, *check.page_markers]
     return {
         "summary": {
             "split_words": len(check.split_words),
             "page_markers": len(check.page_markers),
-            "segments": len({fault.segment_id for fault in faults}),
+            "segments": len(check.segment_ids),
         },
         "split_words": [
             {"segment_id": fault.segment_id, "found": fault.found, "joined": fault.joined}
