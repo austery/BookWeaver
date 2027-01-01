@@ -267,6 +267,7 @@ class _Arm:
     provider: _ObservedProvider
     config: EngineConfig
     directory: Path
+    result_path: Path
     chapters: dict[int, _ChapterResults] = field(default_factory=dict)
 
 
@@ -339,6 +340,7 @@ def _metrics(arm: _Arm, chapters: list[Chapter], shared: dict[str, Any]) -> dict
                 "pass@1": results.trials[0]["passed"],
                 "pass^k": len(results.trials) == shared["repeat"]
                 and all(trial["passed"] for trial in results.trials),
+                "completed_trials": len(results.trials),
                 "failure_classes": list(results.failure_classes),
                 "metrics": results.metrics,
                 "private_evidence_path": f"runs/{arm.directory.name}/chapter-{index}.json",
@@ -346,6 +348,18 @@ def _metrics(arm: _Arm, chapters: list[Chapter], shared: dict[str, Any]) -> dict
             for index, results in sorted(arm.chapters.items())
         ],
     }
+
+
+def _publish(
+    arm: _Arm, chapters: list[Chapter], shared: dict[str, Any], validator: Draft202012Validator
+) -> None:
+    """Replace the arm's metrics file with every trial that has ended so far."""
+    report = _metrics(arm, chapters, shared)
+    try:
+        validator.validate(report)
+    except ValidationError as exc:
+        raise ValueError(f"Invalid benchmark metrics at {exc.json_path} ({exc.validator})") from exc
+    _write_json(arm.result_path, report)
 
 
 def run_plan(
@@ -431,45 +445,43 @@ def run_plan(
     for pins, provider, engine in arm_inputs:
         directory = evidence / uuid4().hex
         directory.mkdir(mode=0o700)
-        arms.append(_Arm(pins, provider, engine, directory))
+        arms.append(_Arm(pins, provider, engine, directory, results_dir / f"{directory.name}.json"))
 
     grading = (
         GraderConfig(min_cjk_density=0.5, omission_median_fraction=0.85)
         if data["profile"] == "strict"
         else GraderConfig()
     )
-    stopped: BaseException | None = None
-    for trial in range(data["repeat"]):
-        reverse = data["order"] == "reverse" or (data["order"] == "alternate" and trial % 2 == 1)
-        for index, chapter in enumerate(chapters):
-            for arm in reversed(arms) if reverse else arms:
-                terminal = _run_chapter(arm, index, chapter, prompts.terms, grading)
-                # A used-up quota or a lost sign-in fails every later call too (audit B23).
-                stopped = _account_failure(terminal)
-                if budget.budget_exhausted or stopped:
-                    break
-            if budget.budget_exhausted or stopped:
+    schedule = (
+        (index, chapter, arm)
+        for trial in range(data["repeat"])
+        for index, chapter in enumerate(chapters)
+        for arm in (
+            reversed(arms)
+            if data["order"] == "reverse" or (data["order"] == "alternate" and trial % 2 == 1)
+            else arms
+        )
+    )
+    try:
+        for index, chapter, arm in schedule:
+            terminal = _run_chapter(arm, index, chapter, prompts.terms, grading)
+            # Publish now: a later interruption must not lose calls that are already paid for.
+            _publish(arm, chapters, shared, validator)
+            # A used-up quota or a lost sign-in fails every later call too (audit B23).
+            stopped = _account_failure(terminal)
+            if stopped is not None:
+                print(
+                    "bookweaver bench: stopped early, no further calls: "
+                    f"{type(stopped).__name__}: {stopped}",
+                    file=sys.stderr,
+                )
+            if budget.budget_exhausted or stopped is not None:
                 break
-        if budget.budget_exhausted or stopped:
-            break
-    if stopped is not None:
+    except KeyboardInterrupt:
+        saved = [str(arm.result_path) for arm in arms if arm.result_path.exists()]
         print(
-            f"bookweaver bench: stopped early, no further calls: {type(stopped).__name__}: "
-            f"{stopped}",
+            f"bookweaver bench: interrupted. Metrics saved: {', '.join(saved) or 'none'}",
             file=sys.stderr,
         )
-
-    reports = [_metrics(arm, chapters, shared) for arm in arms if arm.chapters]
-    for report in reports:
-        try:
-            validator.validate(report)
-        except ValidationError as exc:
-            raise ValueError(
-                f"Invalid benchmark metrics at {exc.json_path} ({exc.validator})"
-            ) from exc
-    paths = []
-    for arm, report in zip((arm for arm in arms if arm.chapters), reports, strict=True):
-        result_path = results_dir / f"{arm.directory.name}.json"
-        _write_json(result_path, report)
-        paths.append(result_path)
-    return paths, budget
+        raise SystemExit(130) from None
+    return [arm.result_path for arm in arms if arm.chapters], budget

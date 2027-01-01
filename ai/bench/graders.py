@@ -21,6 +21,14 @@ _ARTIFACT_REFERENCE = re.compile(
     r"""(?:file://|antigravity-cli/brain/)[^\s<>"'`()\[\]，。；：！？、]*"""
 )
 
+# Signs of source code, where unchanged text is a correct translation.
+_CODE = re.compile(r"[{}]|;\s*$|\w\(|\s[=<>!]?=\s|(?<!:)//|/\*|^\s*#", re.MULTILINE)
+_LOWERCASE_WORD = re.compile(r"(?<![\w./])[a-z]{2,}(?![\w/])")
+# No word here is also a common keyword in code.
+_FUNCTION_WORD = re.compile(
+    r"\b(?:the|a|an|of|to|that|this|it|its|was|were|are|be|which|his|her|their|they|we|you|have|has)\b"
+)
+
 
 @dataclass(frozen=True)
 class GraderConfig:
@@ -31,6 +39,8 @@ class GraderConfig:
     min_cjk_density: float = 0.30
     english_run_words: int = 4
     english_word_min_letters: int = 4
+    min_prose_words: int = 3
+    min_cjk_per_prose_word: float = 0.5
     min_fixed_term_usage: float = 1.0
 
 
@@ -108,10 +118,22 @@ def grade_omission(
     )
 
 
+def _prose_words(source: str) -> int:
+    """Count lowercase words in an English sentence; 0 for code, names and bare titles."""
+    if _CODE.search(source) or not _FUNCTION_WORD.search(source):
+        return 0
+    return len(_LOWERCASE_WORD.findall(source))
+
+
 def grade_untranslated_english(
     translations: Sequence[TranslatedSegment], config: GraderConfig = GraderConfig()
 ) -> GraderResult:
-    """G4: flag long English runs in low-density targets or copied from the source."""
+    """G4: flag English that was not translated.
+
+    A segment fails for a long English run in a low-density target or copied from the
+    source, or when an English sentence comes back with almost no Chinese. The second check
+    does not depend on other segments, so it also catches a chapter that is bad throughout.
+    """
     word = rf"[A-Za-z]{{{config.english_word_min_letters},}}"
     # Look ahead to find overlapping runs of the minimum length.
     english_run = re.compile(
@@ -121,16 +143,25 @@ def grade_untranslated_english(
     ids: list[str] = []
     low_density_count = 0
     english_run_count = 0
+    untranslated_prose_count = 0
     min_density: float | None = None
     for segment in translations:
         target = segment.translated.strip()
         if not target:
             continue
+        cjk = count_cjk(target)
         ascii_letters = sum(char.isascii() and char.isalpha() for char in target)
-        density = count_cjk(target) / max(len(target) - ascii_letters, 1)
+        density = cjk / max(len(target) - ascii_letters, 1)
         min_density = density if min_density is None else min(min_density, density)
         low_density = density < config.min_cjk_density
         low_density_count += low_density
+        prose_words = _prose_words(segment.original)
+        if (
+            prose_words >= config.min_prose_words
+            and cjk < prose_words * config.min_cjk_per_prose_word
+        ):
+            untranslated_prose_count += 1
+            ids.append(segment.id)
         target_runs = {" ".join(run.lower().split()) for run in english_run.findall(target)}
         if not target_runs:
             continue
@@ -146,6 +177,7 @@ def grade_untranslated_english(
             "min_cjk_density": min_density,
             "low_cjk_density_count": low_density_count,
             "english_run_count": english_run_count,
+            "untranslated_prose_count": untranslated_prose_count,
         },
         ids,
     )

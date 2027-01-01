@@ -147,6 +147,11 @@
         "pass^k": {
           "type": "boolean"
         },
+        "completed_trials": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Trials that ended, passed or failed. Below repeat, the run stopped early and pass^k is false."
+        },
         "failure_classes": {
           "type": "array",
           "uniqueItems": true,
@@ -200,6 +205,9 @@
           "$ref": "#/$defs/count"
         },
         "english_run_count": {
+          "$ref": "#/$defs/count"
+        },
+        "untranslated_prose_count": {
           "$ref": "#/$defs/count"
         },
         "format_leakage_count": {

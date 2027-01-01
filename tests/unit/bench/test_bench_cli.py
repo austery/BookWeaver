@@ -344,3 +344,72 @@ def test_used_up_quota_stops_the_run_instead_of_calling_again(
     (report,) = (checkout / "bench/results").glob("*.json")
     (row,) = json.loads(report.read_text())["chapters"]
     assert row["pass@1"] is False
+
+
+def test_untranslated_chapter_fails_every_trial(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit A11: a chapter that came back as one English word used to pass."""
+    requests: list[tuple[str, str]] = []
+
+    def respond(prompt: str) -> str:
+        if "The garden gate" not in prompt:  # Compatibility probe.
+            return "".join(f'<segment id="{index}">{_TRANSLATION}</segment>' for index in (1, 2, 3))
+        return "".join(f'<segment id="{index}">garbage</segment>' for index in (1, 2))
+
+    book = checkout / "sample.epub"
+    with ZipFile(book) as archive:
+        contents = {name: archive.read(name) for name in archive.namelist()}
+    contents["chapter.xhtml"] = contents["chapter.xhtml"].replace(
+        b"The garden gate was open.", b"The garden gate was open to all of the guests."
+    )
+    with ZipFile(book, "w") as archive:
+        for name, body in contents.items():
+            archive.writestr(name, body)
+    install_fake_subscription_cli(
+        monkeypatch,
+        requests=requests,
+        certification_path=checkout.parent / "certs.json",
+        respond=respond,
+    )
+    path, approval = _plan(checkout)
+    _run(checkout, path, approval)
+    reports = list((checkout / "bench/results").glob("*.json"))
+    assert len(reports) == 2
+    for report in reports:
+        (row,) = json.loads(report.read_text())["chapters"]
+        assert row["pass@1"] is False and row["pass^k"] is False
+        assert row["failure_classes"] == ["content_check"]
+
+
+def test_interrupt_keeps_the_metrics_of_finished_trials(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Audit A11: metrics used to be written only after the last trial."""
+    requests: list[tuple[str, str]] = []
+
+    def respond(prompt: str) -> str:
+        if sum("The garden gate" in sent for _, sent in requests) == 3:
+            raise KeyboardInterrupt
+        ids = (1, 2) if "The garden gate" in prompt else (1, 2, 3)  # Or the compatibility probe.
+        return "".join(f'<segment id="{index}">{_TRANSLATION}</segment>' for index in ids)
+
+    install_fake_subscription_cli(
+        monkeypatch,
+        requests=requests,
+        certification_path=checkout.parent / "certs.json",
+        respond=respond,
+    )
+    path, approval = _plan(checkout)
+    with pytest.raises(SystemExit) as exited:
+        _run(checkout, path, approval)
+    assert exited.value.code == 130
+    reports = list((checkout / "bench/results").glob("*.json"))
+    assert len(reports) == 2
+    error = capsys.readouterr().err
+    for report in reports:
+        assert str(report) in error
+        (row,) = json.loads(report.read_text())["chapters"]
+        assert row["pass@1"] is True
+        assert row["pass^k"] is False
+        assert row["completed_trials"] == 1

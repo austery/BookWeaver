@@ -62,6 +62,14 @@ configuration to `bench/results/`. The metrics describe the first trial.
 trials to pass. Failure classes include contributing failures from later trials
 and from requests that recovered after splitting.
 
+The runner updates the metrics file after every chapter trial, so Ctrl-C or a
+crash keeps the trials that ended. `completed_trials` below `repeat` marks an
+incomplete run. It cannot be resumed.
+
+The checks find missing, untranslated and badly formatted text. They do not
+find a fluent translation that says something else, so a pass is not evidence
+of fidelity.
+
 Read the private translations under `~/Documents/BookWeaver/_benchmarks/`.
 Set `BOOKWEAVER_BENCH_EVIDENCE_ROOT` to use another directory outside the
 checkout. The evidence directory must have mode `0700`. The metrics file
