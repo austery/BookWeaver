@@ -242,6 +242,22 @@ def test_a_saved_glossary_keeps_its_prompt_and_the_run_reports_term_usage(tmp_pa
     assert report["summary"] == {"terms": 1, "inconsistent": 0}
 
 
+def test_source_damage_is_reported_and_reaches_the_model_unchanged(tmp_path: Path) -> None:
+    source = tmp_path / "book.epub"
+    make_epub(source, paragraphs=["[26 notes] Renaissance human ism.", "On humanism."])
+    factory = RecordingFactory()
+
+    TranslationOrchestrator(provider_factory=factory).translate(
+        source, tmp_path / "out.epub", EpubTranslationOptions(config={}), input_format="epub"
+    )
+
+    report = json.loads(next(tmp_path.rglob("source-check.json")).read_text(encoding="utf-8"))
+    assert report["summary"] == {"split_words": 1, "page_markers": 1, "segments": 1}
+    checkpoint = json.loads(next(tmp_path.rglob("checkpoint.json")).read_text(encoding="utf-8"))
+    assert report["split_words"][0]["segment_id"] in checkpoint["segments"]
+    assert factory.requests[-1].segments[0] == "[26 notes] Renaissance human ism."
+
+
 def test_a_tiered_glossary_reports_only_fixed_drift_as_a_problem(tmp_path: Path) -> None:
     """SPEC-028 §3.5: a preferred term may vary; a fixed term may not."""
     source = tmp_path / "book.epub"

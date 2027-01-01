@@ -8,6 +8,14 @@ Before the first translation batch, a run extracts the book's key terms and uses
 
 The extraction prompt asks for one translation per term and puts other acceptable ones in a separate `alternatives` field. If a translation still contains a slash, the log names the term and the glossary stays as it is, because a slash can also belong to one translation. After an EPUB run with a glossary, `term-consistency.json` in the checkpoint directory shows how each term was translated. It is a signal, not a verdict: it finds a term in any case, with spaces or hyphens and with a plural ending, but not in other inflections, and a two-letter term can match another word (US and "uses"); a sound rewording counts as missing, and a part of a compound translation can count as another option.
 
+For each inconsistent term, the report names the segments behind the counts (`option_segments`, `missing_segments`) and puts the English sentences beside the translated paragraph under `review`. It matches terms in text where split words are joined (see below), so the English it shows can differ from the book in those places.
+
+`unlisted_concepts` names English concepts that recur in at least three segments and that no glossary entry holds, with a count, their segments and up to three examples. The names come from the book's index headings and from words in -ism. This is a list to read, not a result: on one humanities book and one technical book about a quarter to a third of it was ordinary words such as "being" or "system", and it cannot find a concept that is in neither place. It never changes the glossary. To use a find, add it to a glossary you supply with `--glossary`; that changes the prompt, so a saved book does not resume with it.
+
+## Damage in the English source
+
+Before the first model call, every run writes `source-check.json` beside the checkpoint. It lists words split by a space ("human ism") and leftover page markers (`[26 notes]`), each with its segment ID. Nothing is repaired: the model still receives the text as the book has it. The count of split words is a lower bound, because a split word is recognised only when its whole form stands elsewhere in the book, and never when the cut follows the first letter. A book that writes one word both ways (white space, whitespace) gives a few false hits.
+
 Automatic extraction reads the book's back-of-book index and table of contents. If the book has no usable index, the run stops before it calls a model, and the log names the choices. To continue, choose one of these:
 
 - Set `glossary_mode` to `deep-scan` on the upload, or pass `--glossary-mode deep-scan` on the CLI. This sends the whole book in one request, which can use much more quota. It has no live evidence on any subscription CLI yet (issue #71).

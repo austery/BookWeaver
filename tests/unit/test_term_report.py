@@ -77,3 +77,22 @@ def test_a_concept_in_the_glossary_is_not_listed() -> None:
     terms: list[dict[str, object]] = [{"term": "Humanist", "suggested_translation": "人文主义者"}]
 
     assert build_term_report(terms, body)["unlisted_concepts"] == []
+
+
+def test_subentries_are_skipped_when_the_index_capitalises_its_headings() -> None:
+    body = _segments("c1", *[("Real justice is a mixed good; each dispatcher waits.", "正义")] * 3)
+    capitalised = _segments("ix", ("Justice", ""), ("mixed, 9", ""))
+    lower = _segments("ix", ("dispatcher, 9", ""), ("mixed, 9", ""))
+
+    def listed(index: list[TranslatedSegment]) -> list[str]:
+        report = build_term_report([], [*body, *index], index_document="ix")
+        return [item["term"] for item in report["unlisted_concepts"]]
+
+    assert listed(capitalised) == ["justice"]
+    assert listed(lower) == ["dispatcher", "mixed"]
+
+
+def test_an_everyday_word_in_ism_is_not_a_doctrine() -> None:
+    body = _segments("c1", *[("The mechanism works.", "机制")] * 3)
+
+    assert build_term_report([], body)["unlisted_concepts"] == []

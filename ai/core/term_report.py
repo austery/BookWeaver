@@ -18,12 +18,18 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _MIN_SEGMENTS = 3
 _EXAMPLES = 3
 _MAX_WORDS = 4
-# An index entry up to its first comma or page number: "Humanism, 37", "city-state, Greek, 9".
-_INDEX_HEADING = re.compile(r"^\s*([^,;:()\d]+?)\s*(?:\([^)]*\)\s*)?[,;:]\s*\S")
+# An index entry up to its first comma, bracket or page: "Humanism, 37", "city-state, Greek, 9".
+# A heading with only subentries has no page of its own: "Justice".
+_INDEX_HEADING = re.compile(r"\s*([^,;:()\d]+?)\s*(?:$|[,;:(\d])")
+# An index that starts this share of its entries with a capital keeps lower case for subentries.
+_CAPITALISED_INDEX = 0.2
 # A doctrine and its relatives are one concept: humanism, humanist, humanistic.
 _DOCTRINE = re.compile(r"\b([^\W\d_]{3,}is)ms?\b", re.IGNORECASE)
+_NOT_DOCTRINES = frozenset(
+    "antagonism criticism journalism mechanism metabolism optimism organism pessimism tourism".split()
+)
 _EDGE_WORDS = frozenset(
-    "a an and as at by for from in into its of on or see the their to versus vs with".split()
+    "a among an and as at by for from in into its of on or see the their to versus vs with".split()
 )
 
 
@@ -45,15 +51,19 @@ def _concept_pattern(term: str) -> re.Pattern[str]:
 
 
 def _index_headings(index: Iterable[TranslatedSegment]) -> list[str]:
+    entries = [
+        entry[1]
+        for segment in index
+        if (entry := _INDEX_HEADING.match(segment.original)) is not None
+    ]
+    capitalised = [entry for entry in entries if entry[0].isupper()]
+    if len(capitalised) >= _CAPITALISED_INDEX * len(entries):
+        entries = capitalised
     headings: list[str] = []
-    for segment in index:
-        entry = _INDEX_HEADING.match(segment.original)
-        words = entry[1].split() if entry else []
-        if (
-            0 < len(words) <= _MAX_WORDS
-            and len(entry[1]) > 2
-            and not {words[0].lower(), words[-1].lower()} & _EDGE_WORDS
-        ):
+    for entry in entries:
+        words = entry.split()
+        edges = {words[0].lower(), words[-1].lower()}
+        if len(words) <= _MAX_WORDS and len(entry) > 2 and not edges & _EDGE_WORDS:
             headings.append(" ".join(words))
     return headings
 
@@ -65,12 +75,16 @@ def unlisted_concepts(
 ) -> list[Concept]:
     """Index headings and -ism words that recur in the body and are in no glossary entry."""
     listed = [term_identity(str(entry.get("term", ""))) for entry in terms]
-    doctrines = Counter(
+    doctrines = {
         word.group().lower() for segment in body for word in _DOCTRINE.finditer(segment.original)
-    )
+    }
     proposed: list[tuple[str, Literal["index", "ending"]]] = [
         *((heading, "index") for heading in _index_headings(index)),
-        *((word, "ending") for word in doctrines),
+        *(
+            (word, "ending")
+            for word in sorted(doctrines)
+            if word.removesuffix("s") not in _NOT_DOCTRINES
+        ),
     ]
     concepts: dict[tuple[str, ...], Concept] = {}
     for term, found_by in proposed:

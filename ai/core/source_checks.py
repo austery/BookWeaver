@@ -14,8 +14,7 @@ from dataclasses import dataclass
 # "[26 notes]" and "[page 26]". A bare "[26]" can be a citation, so it is left alone.
 _PAGE_MARKER = re.compile(r"\[\s*(?:\d+\s+notes?|(?:page|pg\.?|p\.)\s*\d+)\s*\]", re.IGNORECASE)
 _WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
-# A word can be cut by a space, by a hyphen and a space, and around a page marker.
-_CUT = re.compile(rf"-?\s+(?:{_PAGE_MARKER.pattern}\s*)?", re.IGNORECASE)
+_CUT = re.compile(r"-?\s+")
 _MIN_JOINED = 6
 _RARE = 2
 # English writes these both ways with different meanings (every day, everyday).
@@ -53,16 +52,23 @@ class SourceCheck:
         return "".join([*kept, text[done:]])
 
 
+def _bare(word: str) -> str:
+    """The form to count: lower case, without a possessive ending."""
+    return re.sub(r"['’]s$", "", word.lower())
+
+
 def _neighbours(text: str) -> Iterator[tuple[re.Match[str], re.Match[str]]]:
-    """Adjacent words with only a cut between them."""
-    words = list(_WORD.finditer(text))
+    """Adjacent words with only a space, a hyphen and a space, or a page marker between them."""
+    # Blanked, not removed, so that positions still fit the text.
+    unmarked = _PAGE_MARKER.sub(lambda marker: " " * len(marker.group()), text)
+    words = list(_WORD.finditer(unmarked))
     for first, second in zip(words, words[1:], strict=False):
-        if _CUT.fullmatch(text, first.end(), second.start()):
+        if _CUT.fullmatch(unmarked, first.end(), second.start()):
             yield first, second
 
 
 def _could_join(first: str, second: str, known: Counter[str]) -> bool:
-    joined = (first + second).lower()
+    joined = _bare(first + second)
     return (
         len(first) >= 2
         and len(joined) >= _MIN_JOINED
@@ -78,16 +84,17 @@ def check_source(segments: Iterable[tuple[str, str]]) -> SourceCheck:
 
     Two neighbours are one split word when the joined form stands elsewhere in the book and one
     of them is hardly a word of its own here: it is rare, or nearly always next to the other
-    half of some word. A word that is split everywhere it occurs is therefore missed.
+    half of some word. The count is a lower bound: a word that is split everywhere it occurs is
+    missed, and so is one cut after its first letter.
     """
     texts = list(segments)
-    known = Counter(word.group().lower() for _, text in texts for word in _WORD.finditer(text))
+    known = Counter(_bare(word.group()) for _, text in texts for word in _WORD.finditer(text))
     pieces: Counter[str] = Counter()
     candidates: list[tuple[str, str, re.Match[str], re.Match[str]]] = []
     for segment_id, text in texts:
         for first, second in _neighbours(text):
             if _could_join(first.group(), second.group(), known):
-                pieces.update((first.group().lower(), second.group().lower()))
+                pieces.update((_bare(first.group()), _bare(second.group())))
                 candidates.append((segment_id, text, first, second))
 
     def is_fragment(word: str) -> bool:
@@ -95,7 +102,7 @@ def check_source(segments: Iterable[tuple[str, str]]) -> SourceCheck:
 
     split_words: list[SourceFault] = []
     for segment_id, text, first, second in candidates:
-        if not (is_fragment(first.group().lower()) or is_fragment(second.group().lower())):
+        if not (is_fragment(_bare(first.group())) or is_fragment(_bare(second.group()))):
             continue
         previous = split_words[-1] if split_words else None
         if previous and previous.segment_id == segment_id and previous.end > first.start():

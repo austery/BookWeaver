@@ -32,7 +32,7 @@ def test_words_that_belong_apart_are_left_alone(text: str) -> None:
 def test_a_frequent_piece_is_a_fragment_only_when_it_rarely_stands_alone() -> None:
     cuts = ["tradi tion and tradi tion", "posi tion and posi tion"]
     assert len(_found(*cuts, "tradition position")) == 4
-    alone = "tion tradi posi " * 30
+    alone = "tion, tradi, posi, " * 30
     assert _found(*cuts, "tradition position", alone) == []
 
 
@@ -40,6 +40,10 @@ def test_a_word_cut_by_a_hyphen_or_around_a_page_marker_is_found() -> None:
     assert _found("He was engulf- ing it.", "He repu [41 notes] diated it.", "engulfing repudiated")
     check = check_source([("a", "He repu [41 notes] diated it."), ("b", "repudiated")])
     assert check.rejoined("a", "He repu [41 notes] diated it.") == "He repudiated it."
+
+
+def test_a_possessive_matches_the_plain_word() -> None:
+    assert _found("His moth er's house.", "A mother.") == [("moth er's", "mother's")]
 
 
 def test_page_markers_are_found_and_citations_are_not() -> None:
