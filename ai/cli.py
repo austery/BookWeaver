@@ -9,6 +9,8 @@ import json
 from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
 from ai import orchestration
 
@@ -248,7 +250,17 @@ def bench_main(tokens: list[str]) -> None:
     run.add_argument("--plan", required=True, type=Path)
     run.add_argument("--approve", required=True, metavar="HASH")
     run.add_argument("--allow-paid-api", action="store_true")
+    blind = commands.add_parser("blind", help="Write a blind reading page from saved translations")
+    blind.add_argument("--manifest", required=True, type=Path)
+    blind.add_argument("--output", required=True, type=Path, metavar="PAGE.html")
+    blind.add_argument("--limit", type=int, default=3, help="Most excerpts in one sitting")
+    blind.add_argument("--seed", type=int, help="Repeat an earlier order")
+    blind_report = commands.add_parser("blind-report", help="Count the choices of blind readings")
+    blind_report.add_argument("files", nargs="+", type=Path, metavar="KEY_OR_RESULT")
     args = parser.parse_args(tokens)
+    if args.command in ("blind", "blind-report"):
+        _blind_main(parser, args)
+        return
     try:
         from ai.bench.inputs import checkout_root
         from ai.bench.runner import create_plan, run_plan
@@ -284,6 +296,19 @@ def bench_main(tokens: list[str]) -> None:
         print(f"Reserved API budget in USD: {budget.usd_reserved}")
     if budget.budget_exhausted:
         parser.exit(1, "bookweaver bench: budget_exhausted\n")
+
+
+def _blind_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    from ai.bench.blind import build_page, report
+
+    try:
+        if args.command == "blind-report":
+            print(report(args.files), end="")
+            return
+        key, characters = build_page(args.manifest, args.output, limit=args.limit, seed=args.seed)
+    except (ValueError, OSError, BadZipFile, KeyError, ParseError) as exc:
+        parser.exit(2, f"bookweaver bench: {exc}\n")
+    print(f"Page: {args.output}\nKey: {key}\nChinese characters to read: {characters}")
 
 
 def terms_main(tokens: list[str]) -> None:

@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>盲读</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f6f7f4, #1b1e1d);
+  --sheet: light-dark(#ffffff, #242827);
+  --ink: light-dark(#1f2624, #e3e7e4);
+  --quiet: light-dark(#5c6763, #9ba7a2);
+  --line: light-dark(#d5dad6, #3b4240);
+  --mark: light-dark(#0f5c4d, #7fc9b6);
+  --mark-soft: light-dark(#e1efea, #20403a);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 16px/1.6 -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+main { max-width: 1320px; margin: 0 auto; padding: 24px 24px 64px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: baseline; }
+h1 { font-size: 20px; margin: 0; }
+p.hint { color: var(--quiet); margin: 4px 0 16px; max-width: 46em; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.version {
+  background: var(--sheet); border: 2px solid var(--line); border-radius: 6px;
+  padding: 16px 20px; display: flex; flex-direction: column;
+}
+.version.best { border-color: var(--mark); }
+.version .name { font-weight: 600; margin: 0 0 8px; }
+.prose p { font: 18px/1.9 "Songti SC", "Noto Serif CJK SC", serif; margin: 0 0 1em; }
+.prose.english p { font: 17px/1.65 Georgia, serif; }
+.version .prose { flex: 1; }
+button {
+  font: inherit; color: inherit; background: transparent; cursor: pointer;
+  border: 1px solid var(--quiet); border-radius: 6px; padding: 6px 14px; min-height: 40px;
+}
+button:hover:not(:disabled) { border-color: var(--mark); }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--mark-soft); border-color: var(--mark); color: var(--mark); font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+.row .spacer { flex: 1; }
+.row .quiet { color: var(--quiet); }
+label.recognise { color: var(--quiet); font-size: 15px; margin-top: 10px; display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.english-box { background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 16px 20px; margin: 16px 0; }
+.english-box .prose { max-width: 46em; }
+textarea { width: 100%; height: 6em; font: 13px/1.5 ui-monospace, monospace; color: inherit; background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 960px; background: var(--sheet); margin-bottom: 32px; table-layout: fixed; }
+th, td { border: 1px solid var(--line); padding: 10px 14px; vertical-align: top; text-align: left; }
+td { font: 16px/1.8 "Songti SC", "Noto Serif CJK SC", serif; }
+td.english { font: 15px/1.6 Georgia, serif; }
+h2 { font-size: 18px; margin: 32px 0 8px; }
+#problem { border-left: 4px solid currentColor; padding-left: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <p id="problem" role="alert" hidden>这个浏览器不让本页保存进度。请一次读完，并在关掉页面之前复制结果。</p>
+  <section id="reading">
+    <header><h1 id="title"></h1><span class="quiet" id="progress"></span></header>
+    <p class="hint">只看中文读着顺不顺。同一段英文的几种译文，来源已隐藏，顺序是随机的。觉得几个一样好，就都选上。</p>
+    <div class="columns" id="versions"></div>
+    <div class="row">
+      <button id="neither" type="button">都不好</button>
+      <button id="skip" type="button">跳过这段</button>
+      <span class="spacer"></span>
+      <button id="english" type="button" aria-expanded="false">看英文原文</button>
+    </div>
+    <div class="english-box" id="english-box" hidden><div class="prose english" lang="en"></div></div>
+    <div class="row" id="reasons"><span class="quiet">原因，可不填：</span></div>
+    <div class="row">
+      <button id="previous" type="button">上一段</button>
+      <button id="next" type="button">下一段</button>
+      <span class="spacer"></span>
+      <button id="reveal" type="button">揭晓来源</button>
+    </div>
+    <p class="hint" id="reveal-hint">每段都选好或跳过后才能揭晓，揭晓后不能再改。中途可以关掉页面，进度会保存在这个浏览器里。</p>
+  </section>
+  <section id="result" hidden>
+    <h1>来源已揭晓</h1>
+    <p class="hint" id="note"></p>
+    <div class="row">
+      <button id="copy" type="button">复制结果</button>
+      <button id="download" type="button">下载结果</button>
+      <span class="quiet" id="copied" role="status"></span>
+    </div>
+    <textarea id="export" readonly aria-label="结果，不含书的内容"></textarea>
+    <div id="comparison"></div>
+  </section>
+</main>
+<script type="application/json" id="data">__BLIND_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const LABELS = "ABCD";
+const REASONS = { literal: "翻译腔", register: "语体", coherence: "连贯", rhythm: "节奏" };
+const STORE = "bookweaver-blind-" + data.session;
+const $ = (id) => document.getElementById(id);
+const make = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+
+let state = {
+  at: 0,
+  revealed: false,
+  answers: data.excerpts.map(() => ({ choice: null, recognised: [], reasons: [], english: false })),
+};
+try {
+  state = JSON.parse(localStorage.getItem(STORE)) || state;
+} catch { $("problem").hidden = false; }
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); }
+  catch { $("problem").hidden = false; }
+}
+const toggled = (list, item) =>
+  list.includes(item) ? list.filter((other) => other !== item) : [...list, item].sort();
+function change(edit) {
+  if (state.revealed) return;
+  edit(state.answers[state.at]);
+  save();
+  render();
+}
+const pick = (label) => change((answer) => {
+  const best = toggled(Array.isArray(answer.choice) ? answer.choice : [], label);
+  answer.choice = best.length ? best : null;
+});
+const pickWhole = (value) => change((answer) => {
+  answer.choice = answer.choice === value ? null : value;
+});
+function prose(paragraphs, className) {
+  const box = make("div", undefined, className);
+  for (const text of paragraphs) box.append(make("p", text));
+  return box;
+}
+
+function showExcerpt() {
+  const excerpt = data.excerpts[state.at];
+  $("versions").replaceChildren(...excerpt.options.map((option, index) => {
+    const label = LABELS[index];
+    const card = make("article", undefined, "version");
+    card.append(make("p", "译文 " + label, "name"), prose(option.text, "prose"));
+    const button = make("button", label + " 最好");
+    button.type = "button";
+    button.dataset.pick = label;
+    button.addEventListener("click", () => pick(label));
+    const recognise = make("label", undefined, "recognise");
+    const box = make("input");
+    box.type = "checkbox";
+    box.dataset.recognise = label;
+    box.addEventListener("change", () => change((answer) => {
+      answer.recognised = toggled(answer.recognised, label);
+    }));
+    recognise.append(box, "我认出了它的来源");
+    card.append(button, recognise);
+    return card;
+  }));
+  $("english-box").hidden = true;
+  $("english-box").firstElementChild.replaceChildren(...excerpt.english.map((text) => make("p", text)));
+  render();
+}
+
+function render() {
+  $("reading").hidden = state.revealed;
+  $("result").hidden = !state.revealed;
+  if (state.revealed) return showResult();
+  const answer = state.answers[state.at];
+  const count = data.excerpts.length;
+  const done = state.answers.filter((item) => item.choice).length;
+  $("title").textContent = `第 ${state.at + 1} 段，共 ${count} 段`;
+  $("progress").textContent = `已选 ${done} 段`;
+  for (const button of document.querySelectorAll("[data-pick]")) {
+    const on = Array.isArray(answer.choice) && answer.choice.includes(button.dataset.pick);
+    button.setAttribute("aria-pressed", on);
+    button.closest(".version").classList.toggle("best", on);
+  }
+  for (const box of document.querySelectorAll("[data-recognise]"))
+    box.checked = answer.recognised.includes(box.dataset.recognise);
+  for (const button of document.querySelectorAll("[data-reason]"))
+    button.setAttribute("aria-pressed", answer.reasons.includes(button.dataset.reason));
+  $("neither").setAttribute("aria-pressed", answer.choice === "neither");
+  $("skip").setAttribute("aria-pressed", answer.choice === "skip");
+  const open = !$("english-box").hidden;
+  $("english").setAttribute("aria-expanded", open);
+  $("english").textContent = open ? "收起英文" : "看英文原文";
+  $("previous").disabled = state.at === 0;
+  $("next").disabled = state.at === count - 1;
+  $("reveal").disabled = done < count;
+}
+
+function exportText() {
+  return JSON.stringify({
+    kind: "blind-reading-result",
+    session: data.session,
+    answers: state.answers.map((answer) => (answer.choice ? answer : null)),
+  });
+}
+function showResult() {
+  $("note").textContent = "把结果复制给 Claude 就行，里面只有你的选择，没有书的内容。" + data.note;
+  $("export").value = exportText();
+  $("comparison").replaceChildren(...data.excerpts.map((excerpt, index) => {
+    const { choice } = state.answers[index];
+    const names = excerpt.options.map((option, at) =>
+      LABELS[at] + "：" + option.name + (option.name === data.reference ? "（参考）" : ""));
+    const section = make("section");
+    const verdict = choice === "neither" ? "都不好" : choice === "skip" ? "跳过" : choice.join("、");
+    section.append(make("h2", `第 ${index + 1} 段，你选了：${verdict}`));
+    section.append(make("p", excerpt.segments.join("，"), "hint"));
+    const table = make("table");
+    const head = table.createTHead().insertRow();
+    for (const name of ["英文", ...names]) {
+      const cell = make("th", name);
+      cell.scope = "col";
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    excerpt.english.forEach((text, line) => {
+      const row = body.insertRow();
+      row.append(make("td", text, "english"));
+      for (const option of excerpt.options) row.append(make("td", option.text[line]));
+    });
+    const scroll = make("div", undefined, "scroll");
+    scroll.append(table);
+    section.append(scroll);
+    return section;
+  }));
+}
+
+for (const [value, text] of Object.entries(REASONS)) {
+  const button = make("button", text);
+  button.type = "button";
+  button.dataset.reason = value;
+  button.addEventListener("click", () => change((answer) => {
+    answer.reasons = toggled(answer.reasons, value);
+  }));
+  $("reasons").append(button);
+}
+$("neither").addEventListener("click", () => pickWhole("neither"));
+$("skip").addEventListener("click", () => pickWhole("skip"));
+$("english").addEventListener("click", () => {
+  const box = $("english-box");
+  box.hidden = !box.hidden;
+  // Only a look before the choice can influence it.
+  change((answer) => { if (!box.hidden && !answer.choice) answer.english = true; });
+});
+function move(step) {
+  state.at += step;
+  save();
+  showExcerpt();
+  scrollTo(0, 0);
+}
+$("previous").addEventListener("click", () => move(-1));
+$("next").addEventListener("click", () => move(1));
+$("reveal").addEventListener("click", () => {
+  state.revealed = true;
+  save();
+  render();
+  scrollTo(0, 0);
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("export").value); }
+  catch { $("export").select(); document.execCommand("copy"); }
+  $("copied").textContent = "已复制";
+});
+$("download").addEventListener("click", () => {
+  const link = make("a");
+  link.href = URL.createObjectURL(new Blob([$("export").value], { type: "application/json" }));
+  link.download = `blind-${data.session}.result.json`;
+  link.click();
+});
+showExcerpt();
+</script>
+</body>
+</html>

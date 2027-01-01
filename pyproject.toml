@@ -26,6 +26,7 @@ include = ["ai*"]
 
 [tool.setuptools.package-data]
 ai = ["config_schema.json"]
+"ai.bench" = ["blind.html"]
 
 [dependency-groups]
 dev = [
