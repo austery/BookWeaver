@@ -126,7 +126,15 @@ _PROSE = "The state is a body of law that binds all of its members."
         ("The Lion, the Witch and the Wardrobe", "The Lion, the Witch and the Wardrobe", True),
         ("for a in items:", "for a in items:", True),
         ("if value is not None:", "if value is not None:", True),
+        ("if a is not None and b is not None:", "if a is not None and b is not None:", True),
+        ("if a < limit:", "if a < limit:", True),
+        ("if value is None: return", "if value is None: return", True),
         ("If the state is free:", "garbage", False),
+        ("Go to the House of Commons.", "garbage", False),
+        ("The law binds all of us\nif it is true.", "garbage", False),
+        ("Call close() to end the session.", "garbage", False),
+        ("size = 1  # the size of a page", "size = 1  # 一页的大小", True),
+        ("size = 1  # the size of a page", "size = 1", False),  # Comment lost.
         ("* The size of this page.", "* The size of this page.", True),  # Block comment.
         ("* The size of this page.", "*", False),
     ],

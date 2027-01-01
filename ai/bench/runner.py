@@ -21,7 +21,7 @@ from uuid import uuid4
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import ValidationError
 
-from ai.bench.failures import Evidence, FailureClass, attribute_failures
+from ai.bench.failures import Evidence, attribute_failures
 from ai.bench.graders import (
     GraderConfig,
     Metric,
@@ -257,7 +257,6 @@ class _ObservedProvider(ITranslationProvider):
 @dataclass
 class _ChapterResults:
     trials: list[dict[str, Any]] = field(default_factory=list)
-    failure_classes: dict[FailureClass, None] = field(default_factory=dict)
     metrics: dict[str, Metric] = field(default_factory=dict)
 
 
@@ -309,7 +308,6 @@ def _run_chapter(
         terminal = exc
 
     attribution = attribute_failures([*arm.provider.attempts, *graders], terminal=terminal)
-    results.failure_classes.update(dict.fromkeys(attribution.contributing_classes))
     if not results.trials:
         results.metrics = {
             key: value for grader in graders for key, value in grader.metrics.items()
@@ -349,7 +347,11 @@ def _metrics(arm: _Arm, chapters: list[Chapter], shared: dict[str, Any]) -> dict
                 "pass^k": len(results.trials) == shared["repeat"]
                 and all(trial["passed"] for trial in results.trials),
                 "completed_trials": len(results.trials),
-                "failure_classes": list(results.failure_classes),
+                "failure_classes": list(
+                    dict.fromkeys(
+                        failure for trial in results.trials for failure in trial["failure_classes"]
+                    )
+                ),
                 "metrics": results.metrics,
                 "private_evidence_path": f"runs/{arm.directory.name}/chapter-{index}.json",
             }

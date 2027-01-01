@@ -419,21 +419,26 @@ def test_interrupt_keeps_the_metrics_of_finished_trials(
         assert row["completed_trials"] == 1
 
 
+@pytest.mark.parametrize("interrupted_file", ["evidence", "metrics"])
 def test_interrupt_during_a_write_keeps_the_trial_and_names_missing_chapters(
-    checkout: Path, requests: list[tuple[str, str]], monkeypatch: pytest.MonkeyPatch
+    checkout: Path,
+    requests: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    interrupted_file: str,
 ) -> None:
     _add_second_chapter(checkout)
     path, approval = _plan(checkout)
     write_json = runner._write_json
     interrupted = []
 
-    def interrupt_first_metrics(target: Path, data: object) -> None:
-        if target.parent.name == "results" and not interrupted:
+    def interrupt_once(target: Path, data: object) -> None:
+        is_metrics = target.parent.name == "results"
+        if is_metrics == (interrupted_file == "metrics") and not interrupted:
             interrupted.append(target)
             raise KeyboardInterrupt
         write_json(target, data)
 
-    monkeypatch.setattr(runner, "_write_json", interrupt_first_metrics)
+    monkeypatch.setattr(runner, "_write_json", interrupt_once)
     with pytest.raises(SystemExit) as exited:
         _run(checkout, path, approval)
     assert exited.value.code == 130
@@ -443,3 +448,5 @@ def test_interrupt_during_a_write_keeps_the_trial_and_names_missing_chapters(
     assert row["completed_trials"] == 1
     assert len(metrics["chapters_not_run"]) == 1
     assert row["chapter_id"] not in metrics["chapters_not_run"]
+    (evidence,) = (checkout.parent / "private").rglob("chapter-*.json")
+    assert len(json.loads(evidence.read_text())) == 1

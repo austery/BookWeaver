@@ -21,14 +21,12 @@ _ARTIFACT_REFERENCE = re.compile(
     r"""(?:file://|antigravity-cli/brain/)[^\s<>"'`()\[\]，。；：！？、]*"""
 )
 
-# Signs of source code, where unchanged text is a correct translation.
+# Signs of source code, where text kept from the source is a correct translation.
 _CODE = re.compile(
-    r"[{}]|;\s*$|\w\(|\s[=<>!]?=\s|(?<!:)//|/\*|^\s*#"
-    r"|^\s*(?:for|if|elif|while|assert|return)\s+[\w.]+\s+(?:not\s+in|in|is\s+not|is)\s+[\w.]+:?\s*$",
+    r"[{}]|;\s*$|\w\(|\s[=<>!]?=\s|(?<!:)//|/\*|^\s*(?:#|\*\s)"
+    r"|^\s*assert\s|^\s*(?:for|if|elif|while|with)\s.*:(?:\s*\w+)?\s*$",
     re.MULTILINE,
 )
-# A line inside a block comment. A footnote can look the same, so only an exact copy is exempt.
-_COMMENT_LINE = re.compile(r"\s*\*\s")
 _LOWERCASE_WORD = re.compile(r"(?<![\w./])(?:a|[a-z]{2,})(?![\w/])")
 _FUNCTION_WORD = re.compile(
     r"\b(?:the|an?(?=\s)|of|to|that|this|it|its|is|was|were|are|be|which|his|her|their|they|we|you"
@@ -37,7 +35,7 @@ _FUNCTION_WORD = re.compile(
 )
 # Words that stay lowercase in a title, such as "The Lion, the Witch and the Wardrobe".
 _TITLE_WORDS = frozenset(
-    "a an the and but or nor of in on to for from by at as with into over".split()
+    "a an the and but or nor of in on to for from by at as with into over under through upon about between against".split()
 )
 
 
@@ -130,13 +128,16 @@ def grade_omission(
 
 
 def _prose_words(source: str, target: str) -> int:
-    """Count lowercase words in an English sentence; 0 for code, names and bare titles."""
-    if _CODE.search(source) or not _FUNCTION_WORD.search(source):
+    """Count the lowercase words that the target must account for; 0 without an English sentence.
+
+    Code and titles may keep their words, so only the words missing from the target count.
+    """
+    if not _FUNCTION_WORD.search(source):
         return 0
-    if _COMMENT_LINE.match(source) and source.split() == target.split():
-        return 0
-    words = _LOWERCASE_WORD.findall(source)
-    return 0 if _TITLE_WORDS.issuperset(words) else len(words)
+    words = Counter(_LOWERCASE_WORD.findall(source))
+    if _CODE.search(source) or _TITLE_WORDS.issuperset(words):
+        words -= Counter(_LOWERCASE_WORD.findall(target))
+    return words.total()
 
 
 def grade_untranslated_english(
