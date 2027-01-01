@@ -837,9 +837,14 @@ def _format_progress_value(value: object) -> str:
 
 
 def _save_report(path: Path, report: dict[str, object]) -> None:
-    """Replace an earlier report, but never a glossary that the reader keeps under its name."""
-    if path.exists() and b'"critical_terminology"' in path.read_bytes():
-        raise FileExistsError(f"A glossary is at the report's path: {path}")
+    """Replace an earlier report, but never a glossary or an unreadable file under its name."""
+    if path.exists():
+        try:
+            earlier = json.loads(path.read_bytes())
+        except ValueError:
+            earlier = None
+        if not isinstance(earlier, dict) or "critical_terminology" in earlier:
+            raise FileExistsError(f"Not an earlier report: {path}")
     atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2))
 
 

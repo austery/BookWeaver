@@ -253,7 +253,8 @@ def test_a_report_never_replaces_a_glossary_kept_under_its_name(
     supplied = tmp_path / "checkpoint" / name
     supplied.parent.mkdir()
     supplied.write_text(
-        '{"critical_terminology": [{"term": "garden", "suggested_translation": "花园"}]}',
+        # A JSON escape in the key must not defeat the check.
+        r'{"critical\u005fterminology": [{"term": "garden", "suggested_translation": "花园"}]}',
         encoding="utf-8",
     )
     before = supplied.read_bytes()
@@ -270,6 +271,23 @@ def test_a_report_never_replaces_a_glossary_kept_under_its_name(
     )
 
     assert supplied.read_bytes() == before
+
+
+def test_a_later_run_replaces_a_report_that_mentions_the_glossary_key(tmp_path: Path) -> None:
+    source = tmp_path / "book.epub"
+    make_epub(source)
+    report = tmp_path / "checkpoint" / "source-check.json"
+    report.parent.mkdir()
+    report.write_text('{"summary": {}, "split_words": ["critical_terminology"]}', encoding="utf-8")
+
+    TranslationOrchestrator(provider_factory=RecordingFactory()).translate(
+        source,
+        tmp_path / "out.epub",
+        EpubTranslationOptions(config={}, resume=ResumePolicy(checkpoint_dir=report.parent)),
+        input_format="epub",
+    )
+
+    assert "page_markers" in json.loads(report.read_text(encoding="utf-8"))
 
 
 def test_source_damage_is_reported_and_reaches_the_model_unchanged(tmp_path: Path) -> None:
