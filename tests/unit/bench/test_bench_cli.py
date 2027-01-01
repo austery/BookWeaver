@@ -117,9 +117,7 @@ def test_changed_source_content_invalidates_approval(
     assert not requests
 
 
-def test_suite_indexes_select_individual_spine_items(
-    checkout: Path, requests: list[tuple[str, str]]
-) -> None:
+def _add_second_chapter(checkout: Path) -> None:
     book = checkout / "sample.epub"
     with ZipFile(book) as archive:
         contents = {name: archive.read(name) for name in archive.namelist()}
@@ -138,6 +136,12 @@ def test_suite_indexes_select_individual_spine_items(
         for name, body in contents.items():
             archive.writestr(name, body)
     (checkout / "bench/suites/smoke.json").write_text('{"political-thinking":[1,0]}')
+
+
+def test_suite_indexes_select_individual_spine_items(
+    checkout: Path, requests: list[tuple[str, str]]
+) -> None:
+    _add_second_chapter(checkout)
     path, approval = _plan(checkout)
     _run(checkout, path, approval)
     book_requests = [prompt for _, prompt in requests if "The moon rose" in prompt]
@@ -344,3 +348,105 @@ def test_used_up_quota_stops_the_run_instead_of_calling_again(
     (report,) = (checkout / "bench/results").glob("*.json")
     (row,) = json.loads(report.read_text())["chapters"]
     assert row["pass@1"] is False
+
+
+def test_untranslated_chapter_fails_every_trial(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit A11: a chapter that came back as one English word used to pass."""
+    requests: list[tuple[str, str]] = []
+
+    def respond(prompt: str) -> str:
+        if "The garden gate" not in prompt:  # Compatibility probe.
+            return "".join(f'<segment id="{index}">{_TRANSLATION}</segment>' for index in (1, 2, 3))
+        return "".join(f'<segment id="{index}">garbage</segment>' for index in (1, 2))
+
+    book = checkout / "sample.epub"
+    with ZipFile(book) as archive:
+        contents = {name: archive.read(name) for name in archive.namelist()}
+    contents["chapter.xhtml"] = contents["chapter.xhtml"].replace(
+        b"The garden gate was open.", b"The garden gate was open to all of the guests."
+    )
+    with ZipFile(book, "w") as archive:
+        for name, body in contents.items():
+            archive.writestr(name, body)
+    install_fake_subscription_cli(
+        monkeypatch,
+        requests=requests,
+        certification_path=checkout.parent / "certs.json",
+        respond=respond,
+    )
+    path, approval = _plan(checkout)
+    _run(checkout, path, approval)
+    reports = list((checkout / "bench/results").glob("*.json"))
+    assert len(reports) == 2
+    for report in reports:
+        (row,) = json.loads(report.read_text())["chapters"]
+        assert row["pass@1"] is False and row["pass^k"] is False
+        assert row["failure_classes"] == ["content_check"]
+
+
+def test_interrupt_keeps_the_metrics_of_finished_trials(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Audit A11: metrics used to be written only after the last trial."""
+    requests: list[tuple[str, str]] = []
+
+    def respond(prompt: str) -> str:
+        if sum("The garden gate" in sent for _, sent in requests) == 3:
+            raise KeyboardInterrupt
+        ids = (1, 2) if "The garden gate" in prompt else (1, 2, 3)  # Or the compatibility probe.
+        return "".join(f'<segment id="{index}">{_TRANSLATION}</segment>' for index in ids)
+
+    install_fake_subscription_cli(
+        monkeypatch,
+        requests=requests,
+        certification_path=checkout.parent / "certs.json",
+        respond=respond,
+    )
+    path, approval = _plan(checkout)
+    with pytest.raises(SystemExit) as exited:
+        _run(checkout, path, approval)
+    assert exited.value.code == 130
+    reports = list((checkout / "bench/results").glob("*.json"))
+    assert len(reports) == 2
+    error = capsys.readouterr().err
+    for report in reports:
+        assert str(report) in error
+        (row,) = json.loads(report.read_text())["chapters"]
+        assert row["pass@1"] is True
+        assert row["pass^k"] is False
+        assert row["completed_trials"] == 1
+
+
+@pytest.mark.parametrize("interrupted_file", ["evidence", "metrics"])
+def test_interrupt_during_a_write_keeps_the_trial_and_names_missing_chapters(
+    checkout: Path,
+    requests: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    interrupted_file: str,
+) -> None:
+    _add_second_chapter(checkout)
+    path, approval = _plan(checkout)
+    write_json = runner._write_json
+    interrupted = []
+
+    def interrupt_once(target: Path, data: object) -> None:
+        is_metrics = target.parent.name == "results"
+        if is_metrics == (interrupted_file == "metrics") and not interrupted:
+            interrupted.append(target)
+            raise KeyboardInterrupt
+        write_json(target, data)
+
+    monkeypatch.setattr(runner, "_write_json", interrupt_once)
+    with pytest.raises(SystemExit) as exited:
+        _run(checkout, path, approval)
+    assert exited.value.code == 130
+    (report,) = (checkout / "bench/results").glob("*.json")
+    metrics = json.loads(report.read_text())
+    (row,) = metrics["chapters"]
+    assert row["completed_trials"] == 1
+    assert len(metrics["chapters_not_run"]) == 1
+    assert row["chapter_id"] not in metrics["chapters_not_run"]
+    (evidence,) = (checkout.parent / "private").rglob("chapter-*.json")
+    assert len(json.loads(evidence.read_text())) == 1

@@ -62,18 +62,26 @@ configuration to `bench/results/`. The metrics describe the first trial.
 trials to pass. Failure classes include contributing failures from later trials
 and from requests that recovered after splitting.
 
+The runner updates the metrics file after every chapter trial, so Ctrl-C or a
+crash keeps the trials that ended. A run is incomplete if
+`completed_trials` is below `repeat` for a chapter, or if `chapters_not_run`
+lists a chapter. An incomplete run cannot be resumed.
+
+The checks find missing, untranslated and badly formatted text. They do not
+find a fluent translation that says something else, so a pass is not evidence
+of fidelity.
+
 Read the private translations under `~/Documents/BookWeaver/_benchmarks/`.
 Set `BOOKWEAVER_BENCH_EVIDENCE_ROOT` to use another directory outside the
 checkout. The evidence directory must have mode `0700`. The metrics file
 refers to each evidence file by a relative path.
 
-**TODO (owner)** Confirm all zero-based indexes into the EPUB content spine.
-An EPUB can use several spine items for one chapter. Confirm or replace the
-indexes for the exact editions in the local book map.
+The indexes count content spine items from zero and hold only for these
+editions. Check them again if the local book map points to another file.
 
-| Suite | Book | Intended selection | Placeholder indexes |
+| Suite | Book | Selection | Indexes |
 | --- | --- | --- | --- |
-| Smoke | Political Thinking | Introduction and one short chapter | 2, 3 |
-| Standard | Political Thinking | Chapters 1 and 2 | 3, 4 |
-| Standard | A Philosophy of Software Design | Two chapters | 2, 3 |
-| Standard | Building Evolutionary Architectures, 2nd ed. | Two chapters | 2, 3 |
+| Smoke | Political Thinking, 5th ed. | Preface and introduction | 5, 6 |
+| Standard | Political Thinking, 5th ed. | Chapters 1 and 2 | 7, 8 |
+| Standard | A Philosophy of Software Design, 2nd ed. | Chapters 1 and 2 | 5, 6 |
+| Standard | Building Evolutionary Architectures, 2nd ed. | Chapters 1 and 2 | 7, 8 |

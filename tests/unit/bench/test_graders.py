@@ -104,6 +104,54 @@ def test_untranslated_english(text: str, passed: bool) -> None:
     assert result.offending_segment_ids == (() if passed else ("a",))
 
 
+_PROSE = "The state is a body of law that binds all of its members."
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "passed"),
+    [
+        (_PROSE, "garbage", False),
+        ("The state is a body.", "The state is a body.", False),  # No long English run.
+        ("The state acts; its members obey (see https://example.org/a).", "garbage", False),
+        (_PROSE, "国家", False),  # Cut off, but dense Chinese.
+        (_PROSE, "国家是约束其全体成员的法律共同体。", True),
+        ("He was a man of few words.", "他寡言少语。", True),
+        ("Introduction", "Introduction", True),
+        ("Rawls, A Theory of Justice", "Rawls, A Theory of Justice", True),
+        ("import numpy as np", "import numpy as np", True),
+        ("size = 1  # the size of a page", "size = 1  # the size of a page", True),
+        ("Call close() to end the session.", "Call close() to end the session.", True),
+        ("The garden gate is open.", "garbage", False),
+        ("There is a gap.", "门", False),  # Four words, with "a".
+        ("The Lion, the Witch and the Wardrobe", "The Lion, the Witch and the Wardrobe", True),
+        ("for a in items:", "for a in items:", True),
+        ("if value is not None:", "if value is not None:", True),
+        ("if a is not None and b is not None:", "if a is not None and b is not None:", True),
+        ("if a < limit:", "if a < limit:", True),
+        ("if value is None: return", "if value is None: return", True),
+        ("If the state is free:", "garbage", False),
+        ("Go to the House of Commons.", "garbage", False),
+        ("The law binds all of us\nif it is true.", "garbage", False),
+        ("Call close() to end the session.", "garbage", False),
+        ("size = 1  # the size of a page", "size = 1  # 一页的大小", True),
+        ("size = 1  # the size of a page", "size = 1", False),  # Comment lost.
+        ("* The size of this page.", "* The size of this page.", True),  # Block comment.
+        ("* The size of this page.", "*", False),
+    ],
+)
+def test_untranslated_prose(source: str, target: str, passed: bool) -> None:
+    result = grade_untranslated_english([TranslatedSegment("a", source, target)])
+    assert result.passed is passed
+    assert result.metrics["untranslated_prose_count"] == (not passed)
+
+
+def test_untranslated_prose_catches_a_chapter_that_is_cut_short_throughout() -> None:
+    full = "国家是约束其全体成员的法律共同体。"
+    segments = [TranslatedSegment(str(index), _PROSE, full[:3]) for index in range(3)]
+    assert grade_omission(segments).passed  # Each segment is normal for this chapter.
+    assert grade_untranslated_english(segments).offending_segment_ids == ("0", "1", "2")
+
+
 def test_untranslated_english_rejects_half_translated_segment() -> None:
     copied = (
         "The second sentence was never translated because the model stopped early before finishing."
