@@ -16,6 +16,7 @@ from ai.orchestration import (
     GlossarySpec,
     ModelSpec,
     QualityPolicy,
+    ResumePolicy,
     TranslationOrchestrator,
 )
 from ai.ports.provider import ITranslationProvider
@@ -240,6 +241,75 @@ def test_a_saved_glossary_keeps_its_prompt_and_the_run_reports_term_usage(tmp_pa
     }
     assert "tier" not in report["terms"][0]
     assert report["summary"] == {"terms": 1, "inconsistent": 0}
+
+
+@pytest.mark.parametrize("supply", [True, False])
+@pytest.mark.parametrize("name", ["source-check.json", "term-consistency.json"])
+def test_a_report_never_replaces_a_glossary_kept_under_its_name(
+    tmp_path: Path, name: str, supply: bool
+) -> None:
+    source = tmp_path / "book.epub"
+    make_epub(source)
+    supplied = tmp_path / "checkpoint" / name
+    supplied.parent.mkdir()
+    supplied.write_text(
+        # A JSON escape in the key must not defeat the check.
+        r'{"critical\u005fterminology": [{"term": "garden", "suggested_translation": "花园"}]}',
+        encoding="utf-8",
+    )
+    before = supplied.read_bytes()
+
+    TranslationOrchestrator(provider_factory=RecordingFactory()).translate(
+        source,
+        tmp_path / "out.epub",
+        EpubTranslationOptions(
+            config={},
+            glossary=GlossarySpec(path=supplied if supply else None),
+            resume=ResumePolicy(checkpoint_dir=supplied.parent),
+        ),
+        input_format="epub",
+    )
+
+    assert supplied.read_bytes() == before
+
+
+def test_a_later_run_replaces_a_report_that_mentions_the_glossary_key(tmp_path: Path) -> None:
+    source = tmp_path / "book.epub"
+    make_epub(source)
+    report = tmp_path / "checkpoint" / "source-check.json"
+    report.parent.mkdir()
+    report.write_text('{"summary": {}, "split_words": ["critical_terminology"]}', encoding="utf-8")
+
+    TranslationOrchestrator(provider_factory=RecordingFactory()).translate(
+        source,
+        tmp_path / "out.epub",
+        EpubTranslationOptions(config={}, resume=ResumePolicy(checkpoint_dir=report.parent)),
+        input_format="epub",
+    )
+
+    assert "page_markers" in json.loads(report.read_text(encoding="utf-8"))
+
+
+def test_source_damage_is_reported_and_reaches_the_model_unchanged(tmp_path: Path) -> None:
+    source = tmp_path / "book.epub"
+    make_epub(
+        source,
+        paragraphs=[
+            "[26 notes] Renaissance human ism.",
+            'On humanism.<sup><a href="#n1">1</a></sup>',
+        ],
+    )
+    factory = RecordingFactory()
+
+    TranslationOrchestrator(provider_factory=factory).translate(
+        source, tmp_path / "out.epub", EpubTranslationOptions(config={}), input_format="epub"
+    )
+
+    report = json.loads(next(tmp_path.rglob("source-check.json")).read_text(encoding="utf-8"))
+    assert report["summary"] == {"split_words": 1, "page_markers": 1, "segments": 1}
+    checkpoint = json.loads(next(tmp_path.rglob("checkpoint.json")).read_text(encoding="utf-8"))
+    assert report["split_words"][0]["segment_id"] in checkpoint["segments"]
+    assert factory.requests[-1].segments[0] == "[26 notes] Renaissance human ism."
 
 
 def test_a_tiered_glossary_reports_only_fixed_drift_as_a_problem(tmp_path: Path) -> None:

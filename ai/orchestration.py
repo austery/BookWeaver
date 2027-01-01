@@ -58,6 +58,7 @@ from ai.prompt_preparation import PromptPreparation
 from ai.term_extraction import (
     announce_extraction,
     extract_glossary,
+    index_document,
     panel_term_limits,
     plan_glossary,
     report_reuse,
@@ -67,7 +68,9 @@ from ai.ports.source import IBookSource
 from ai.adapters.providers._delimiter import PROTOCOL_SEGMENT_TAGS, segment_overhead
 from ai.adapters.sources.epub_adapter import EpubSourceAdapter
 from ai.core.engine import EngineConfig, TranslationEngine
-from ai.core.glossary import GlossaryManager, TermUsage, measure_term_usage
+from ai.core.glossary import GlossaryManager
+from ai.core.source_checks import SourceCheck, check_source, source_report
+from ai.core.term_report import build_term_report
 
 # TranslationError is re-exported for ai.cli, which may import only this module (tach).
 from ai.ports.provider import ITranslationProvider, TranslationError as TranslationError
@@ -299,6 +302,15 @@ class TranslationOrchestrator:
             )
             # Before any external work: the glossary step cannot be planned without it.
             verified = session.verify()
+
+            def artifact(name: str) -> Path:
+                """A file about this run, beside its checkpoint or beside the output."""
+                if session.directory is not None:
+                    return session.directory / name
+                return output_file.with_name(f"{output_file.name}.{name}")
+
+            source_check = check_source((segment.id, segment.text) for segment in segments)
+            _report_source_check(source_check, artifact("source-check.json"))
             glossary_plan = plan_glossary(
                 glossary_path=glossary.path,
                 requested_mode=glossary.mode,
@@ -381,9 +393,7 @@ class TranslationOrchestrator:
 
             warning_log = (
                 _SanityWarningLog(
-                    session.directory / "warnings.json"
-                    if session.directory is not None
-                    else output_file.with_name(output_file.name + ".warnings.json"),
+                    artifact("warnings.json"),
                     restored=_sanity_check_segments(
                         [
                             TranslatedSegment(
@@ -439,14 +449,18 @@ class TranslationOrchestrator:
             if glossary_path is not None:
                 _report_term_usage(
                     glossary_path,
+                    input_file,
                     [
-                        (segment.text, translated_text[segment.id])
+                        TranslatedSegment(
+                            segment.id,
+                            segment.text,
+                            translated_text[segment.id],
+                        )
                         for segment in segments
                         if segment.id in translated_text
                     ],
-                    session.directory / "term-consistency.json"
-                    if session.directory is not None
-                    else output_file.with_name(output_file.name + ".term-consistency.json"),
+                    source_check,
+                    artifact("term-consistency.json"),
                 )
             if warning_log is not None:
                 _log_progress(
@@ -822,38 +836,64 @@ def _format_progress_value(value: object) -> str:
     return text
 
 
+def _save_report(path: Path, report: dict[str, object]) -> None:
+    """Replace an earlier report, but never a glossary or an unreadable file under its name."""
+    if path.exists():
+        try:
+            earlier = json.loads(path.read_bytes())
+        except ValueError:
+            earlier = None
+        if not isinstance(earlier, dict) or "critical_terminology" in earlier:
+            raise FileExistsError(f"Not an earlier report: {path}")
+    atomic_write(path, json.dumps(report, ensure_ascii=False, indent=2))
+
+
+def _report_source_check(check: SourceCheck, report_path: Path) -> None:
+    """Record split words and page markers before any model call. It never stops a run."""
+    try:
+        _save_report(report_path, source_report(check))
+    except OSError as exc:
+        _log_progress("source_check_not_saved", error=type(exc).__name__)
+        return
+    _log_progress(
+        "source_check",
+        split_words=len(check.split_words),
+        page_markers=len(check.page_markers),
+        report=report_path,
+    )
+
+
 def _report_term_usage(
-    glossary_path: Path, pairs: Sequence[tuple[str, str]], report_path: Path
+    glossary_path: Path,
+    epub_path: Path,
+    translated: Sequence[TranslatedSegment],
+    check: SourceCheck,
+    report_path: Path,
 ) -> None:
     """Record how each term was translated. A finished book never fails for this report."""
     try:
-        usage = measure_term_usage(GlossaryManager.from_json_file(glossary_path).terms, pairs)
-        # SPEC-028 §3.5: only fixed drift is a problem. Without tiers the report keeps its shape.
-        tiered = any(item.tier is not None for item in usage)
-        drifted = sum(not item.consistent for item in usage if item.tier != "preferred")
-        summary: dict[str, int] = {"terms": len(usage), "inconsistent": drifted}
-        if tiered:
-            summary["preferred_varied"] = sum(
-                not item.consistent for item in usage if item.tier == "preferred"
-            )
-
-        def entry(item: TermUsage) -> dict[str, object]:
-            fields = {**asdict(item), "consistent": item.consistent}
-            if not tiered:
-                fields.pop("tier")
-            elif item.tier is None:
-                fields["tier"] = "fixed"
-            return fields
-
-        report = {
-            "summary": summary,
-            "terms": [entry(item) for item in sorted(usage, key=lambda item: item.consistent)],
-        }
-        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        report = build_term_report(
+            GlossaryManager.from_json_file(glossary_path).terms,
+            translated,
+            index_document=index_document(epub_path),
+            rejoined={
+                item.id: check.rejoined(item.id, item.original)
+                for item in translated
+                if item.id in check.segment_ids
+            },
+        )
+        _save_report(report_path, report)
     except (OSError, ValueError) as exc:
         _log_progress("term_usage_not_saved", error=type(exc).__name__)
         return
-    _log_progress("term_usage", terms=len(usage), inconsistent=drifted, report=report_path)
+    summary = report["summary"]
+    _log_progress(
+        "term_usage",
+        terms=summary["terms"],
+        inconsistent=summary["inconsistent"],
+        unlisted_concepts=len(report["unlisted_concepts"]),
+        report=report_path,
+    )
 
 
 def _log_progress(event: str, *, stderr: bool = False, **fields: object) -> None:
