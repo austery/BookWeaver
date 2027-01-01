@@ -571,6 +571,16 @@ def locate_index_and_toc(epub_path: Path) -> IndexAndToc:
     return IndexAndToc(index_text, toc_text, index_href if index_text else None)
 
 
+def index_document(epub_path: Path) -> str | None:
+    """The archive member that holds the book's index, as segment IDs name it."""
+    href = locate_index_and_toc(epub_path).index_href
+    if href is None:
+        return None
+    opf_path = load_epub_package(epub_path).opf_path
+    with zipfile.ZipFile(epub_path, "r") as zf:
+        return find_member(zf, resolve_opf_href(opf_path, href))
+
+
 def has_usable_index(epub_path: Path, index_text: str) -> bool:
     """Whether automatic extraction may read this index; short text needs the signal detector."""
     return len(index_text) > 100 or bool(_select_scored_index_text(epub_path))

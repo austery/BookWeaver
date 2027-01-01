@@ -1,0 +1,166 @@
+"""The term report after a run: drift on listed terms, and concepts the glossary lacks (issue 126).
+
+Local text rules only. The report never changes the glossary, the prompt or a checkpoint.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import asdict, dataclass
+from typing import Literal
+
+from ai.core.glossary import TermUsage, measure_term_usage, term_identity, term_pattern
+from ai.ports.source import TranslatedSegment
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_MIN_SEGMENTS = 3
+_EXAMPLES = 3
+_MAX_WORDS = 4
+# An index entry up to its first comma or page number: "Humanism, 37", "city-state, Greek, 9".
+_INDEX_HEADING = re.compile(r"^\s*([^,;:()\d]+?)\s*(?:\([^)]*\)\s*)?[,;:]\s*\S")
+# A doctrine and its relatives are one concept: humanism, humanist, humanistic.
+_DOCTRINE = re.compile(r"\b([^\W\d_]{3,}is)ms?\b", re.IGNORECASE)
+_EDGE_WORDS = frozenset(
+    "a an and as at by for from in into its of on or see the their to versus vs with".split()
+)
+
+
+@dataclass(frozen=True)
+class Concept:
+    """A recurring English concept that no glossary entry names."""
+
+    term: str
+    found_by: Literal["index", "ending"]
+    forms: dict[str, int]
+    segment_ids: list[str]
+
+
+def _concept_pattern(term: str) -> re.Pattern[str]:
+    doctrine = _DOCTRINE.fullmatch(term)
+    if doctrine is None:
+        return term_pattern(term)
+    return re.compile(rf"(?<!\w){doctrine[1]}(?:ms?|ts?|tic|tically)(?!\w)", re.IGNORECASE)
+
+
+def _index_headings(index: Iterable[TranslatedSegment]) -> list[str]:
+    headings: list[str] = []
+    for segment in index:
+        entry = _INDEX_HEADING.match(segment.original)
+        words = entry[1].split() if entry else []
+        if (
+            0 < len(words) <= _MAX_WORDS
+            and len(entry[1]) > 2
+            and not {words[0].lower(), words[-1].lower()} & _EDGE_WORDS
+        ):
+            headings.append(" ".join(words))
+    return headings
+
+
+def unlisted_concepts(
+    terms: Iterable[dict[str, object]],
+    body: Sequence[TranslatedSegment],
+    index: Sequence[TranslatedSegment],
+) -> list[Concept]:
+    """Index headings and -ism words that recur in the body and are in no glossary entry."""
+    listed = [term_identity(str(entry.get("term", ""))) for entry in terms]
+    doctrines = Counter(
+        word.group().lower() for segment in body for word in _DOCTRINE.finditer(segment.original)
+    )
+    proposed: list[tuple[str, Literal["index", "ending"]]] = [
+        *((heading, "index") for heading in _index_headings(index)),
+        *((word, "ending") for word in doctrines),
+    ]
+    concepts: dict[tuple[str, ...], Concept] = {}
+    for term, found_by in proposed:
+        pattern = _concept_pattern(term)
+        if any(pattern.fullmatch(name) for name in listed):
+            continue
+        forms: Counter[str] = Counter()
+        segment_ids: list[str] = []
+        lower_case = False
+        for segment in body:
+            found = [match.group() for match in pattern.finditer(segment.original)]
+            if found:
+                segment_ids.append(segment.id)
+                forms.update(form.lower() for form in found)
+                lower_case = lower_case or any(form[0].islower() for form in found)
+        # A heading that is always capitalised is a name, not a concept.
+        if len(segment_ids) >= _MIN_SEGMENTS and (lower_case or found_by == "ending"):
+            concepts.setdefault(
+                tuple(sorted(forms)),
+                Concept(term.lower() if lower_case else term, found_by, dict(forms), segment_ids),
+            )
+    return sorted(concepts.values(), key=lambda item: (-len(item.segment_ids), item.term))
+
+
+def _passage(segment: TranslatedSegment, pattern: re.Pattern[str]) -> dict[str, str]:
+    """The source sentences that hold the term, beside the whole translated segment."""
+    sentences = _SENTENCE_END.split(segment.original)
+    holding = [sentence for sentence in sentences if pattern.search(sentence)]
+    return {
+        "segment_id": segment.id,
+        "source": " … ".join(holding) or segment.original,
+        "translation": segment.translated,
+    }
+
+
+def build_term_report(
+    terms: Sequence[dict[str, object]],
+    translated: Sequence[TranslatedSegment],
+    *,
+    index_document: str | None = None,
+) -> dict[str, object]:
+    """The contents of ``term-consistency.json``."""
+    usage = measure_term_usage(terms, translated)
+    by_id = {segment.id: segment for segment in translated}
+    # SPEC-028 §3.5: only fixed drift is a problem. Without tiers the summary keeps its shape.
+    tiered = any(item.tier is not None for item in usage)
+    summary: dict[str, int] = {
+        "terms": len(usage),
+        "inconsistent": sum(not item.consistent for item in usage if item.tier != "preferred"),
+    }
+    if tiered:
+        summary["preferred_varied"] = sum(
+            not item.consistent for item in usage if item.tier == "preferred"
+        )
+
+    def entry(item: TermUsage) -> dict[str, object]:
+        fields = {**asdict(item), "consistent": item.consistent}
+        if not tiered:
+            fields.pop("tier")
+        elif item.tier is None:
+            fields["tier"] = "fixed"
+        if item.consistent:
+            del fields["option_segments"], fields["missing_segments"]
+        else:
+            pattern = term_pattern(item.term)
+            fields["review"] = [
+                _passage(by_id[segment_id], pattern) for segment_id in item.segments_to_review
+            ]
+        return fields
+
+    body: list[TranslatedSegment] = []
+    index: list[TranslatedSegment] = []
+    for segment in translated:
+        in_index = segment.id.rsplit("::", 1)[0] == index_document
+        (index if in_index else body).append(segment)
+    return {
+        "summary": summary,
+        "terms": [entry(item) for item in sorted(usage, key=lambda item: item.consistent)],
+        "unlisted_concepts": [
+            {
+                "term": concept.term,
+                "found_by": concept.found_by,
+                "segments": len(concept.segment_ids),
+                "forms": concept.forms,
+                "segment_ids": concept.segment_ids,
+                "examples": [
+                    _passage(by_id[segment_id], _concept_pattern(concept.term))
+                    for segment_id in concept.segment_ids[:_EXAMPLES]
+                ],
+            }
+            for concept in unlisted_concepts(terms, body, index)
+        ],
+    }

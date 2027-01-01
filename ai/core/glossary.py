@@ -6,11 +6,12 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
 
 from ai.core.model_json import parse_json_reply
+from ai.ports.source import TranslatedSegment
 
 _PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
 # SPEC-028 §3.5: a term without a tier is fixed. A glossary with no tier anywhere renders exactly
@@ -151,11 +152,28 @@ class TermUsage:
     option_counts: dict[str, int]
     missing: int
     tier: TermTier | None = None
+    # The segments behind the counts: per translation used, and those with none of them.
+    option_segments: dict[str, list[str]] = field(default_factory=dict)
+    missing_segments: list[str] = field(default_factory=list)
 
     @property
     def consistent(self) -> bool:
         used = sum(1 for count in self.option_counts.values() if count)
         return self.missing == 0 and used <= 1
+
+    @property
+    def segments_to_review(self) -> list[str]:
+        """Segments without a listed translation, then those that leave the most used one."""
+        if self.consistent:
+            return []
+        usual = max(self.option_counts, key=lambda option: self.option_counts[option])
+        varied = [
+            segment_id
+            for option, segment_ids in self.option_segments.items()
+            if option != usual
+            for segment_id in segment_ids
+        ]
+        return list(dict.fromkeys([*self.missing_segments, *varied]))
 
 
 def terms_with_a_slash(data: dict[str, object]) -> list[str]:
@@ -176,14 +194,14 @@ def terms_with_a_slash(data: dict[str, object]) -> list[str]:
 
 
 def measure_term_usage(
-    terms: Iterable[dict[str, object]], pairs: Iterable[tuple[str, str]]
+    terms: Iterable[dict[str, object]], translated: Iterable[TranslatedSegment]
 ) -> list[TermUsage]:
-    """Count the translations used for each term across (source, translated) segment pairs.
+    """Count the translations used for each term across the translated segments.
 
     This is a signal, not a verdict: a sound rewording counts as missing, and a
     part of a compound translation can count as another option.
     """
-    segments = list(pairs)
+    segments = list(translated)
     entries = list(terms)
     # In a tiered glossary a term without a tier is fixed (SPEC-028 §3.5); an untiered glossary
     # keeps the old counting, where alternatives are acceptable choices.
@@ -195,7 +213,7 @@ def measure_term_usage(
         term = str(entry["term"]).strip()
         translation = str(entry["suggested_translation"]).strip()
         pattern = term_pattern(term)
-        matched = [target for source, target in segments if pattern.search(source)]
+        matched = [segment for segment in segments if pattern.search(segment.original)]
         tier = entry.get("tier")
         fixed = tier == "fixed" or (tiered and tier is None)
         # A fixed term must use its own translation; its alternatives then count as missing.
@@ -205,24 +223,29 @@ def measure_term_usage(
         # a longer one is not counted as a second translation.
         ordered = sorted({translation, *parts}, key=len, reverse=True)
         counts = dict.fromkeys(parts, 0)
-        missing = 0
-        for target in matched:
-            remaining = target
+        used: dict[str, list[str]] = {}
+        missing: list[str] = []
+        for segment in matched:
+            remaining = segment.translated
             found = False
             for option in ordered:
                 if option in remaining:
                     counts[option] = counts.get(option, 0) + 1
+                    used.setdefault(option, []).append(segment.id)
                     remaining = remaining.replace(option, "")
                     found = True
-            missing += not found
+            if not found:
+                missing.append(segment.id)
         usage.append(
             TermUsage(
                 term,
                 translation,
                 len(matched),
                 counts,
-                missing,
+                len(missing),
                 cast(TermTier, tier) if tier in _TIERS else None,
+                used,
+                missing,
             )
         )
     return usage
