@@ -43,14 +43,14 @@ class SourceCheck:
             for fault in (*self.split_words, *self.page_markers)
             if fault.segment_id == segment_id
         ]
-        end = len(text)
-        for fault in sorted(faults, key=lambda item: (item.start, item.end), reverse=True):
-            # A marker inside a split word is removed with it.
-            if fault.end > end:
-                continue
-            text = text[: fault.start] + fault.joined + text[fault.end :]
-            end = fault.start
-        return text
+        kept: list[str] = []
+        done = 0
+        for fault in sorted(faults, key=lambda item: item.start):
+            if fault.start < done:
+                continue  # a marker inside a split word went with it
+            kept += [text[done : fault.start], fault.joined]
+            done = fault.end
+        return "".join([*kept, text[done:]])
 
 
 def _neighbours(text: str) -> Iterator[tuple[re.Match[str], re.Match[str]]]:
