@@ -116,15 +116,18 @@ let state = {
   answers: data.excerpts.map(() => ({ choice: null, recognised: [], reasons: [], english: false, seen: false })),
 };
 // Another tab of this page may hold newer answers, so read them back before every change.
+// After a failed save the stored copy is out of date, and only this page's own state counts.
+let stored = true;
 function sync() {
+  if (!stored) return;
   try {
-    const stored = JSON.parse(localStorage.getItem(STORE));
-    if (stored) Object.assign(state, { answers: stored.answers, revealed: stored.revealed });
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    if (saved) Object.assign(state, { answers: saved.answers, revealed: saved.revealed });
   } catch { $("problem").hidden = false; }
 }
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
-  catch { $("problem").hidden = false; }
+  catch { stored = false; $("problem").hidden = false; }
 }
 try { state.at = JSON.parse(localStorage.getItem(STORE))?.at ?? 0; } catch { /* sync reports it */ }
 sync();
