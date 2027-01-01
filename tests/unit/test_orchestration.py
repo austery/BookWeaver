@@ -21,7 +21,11 @@ from ai.ports.provider import ProviderUnavailableError
 from ai.orchestration import QualityPolicy
 
 
-def make_epub(path: Path) -> None:
+def make_epub(
+    path: Path,
+    paragraphs: Sequence[str] = ("The garden gate was open.", "The moon rose above the hill."),
+) -> None:
+    body = "".join(f"<p>{text}</p>" for text in paragraphs)
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("mimetype", "application/epub+zip")
         archive.writestr(
@@ -34,7 +38,7 @@ def make_epub(path: Path) -> None:
         )
         archive.writestr(
             "chapter.xhtml",
-            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Example</title></head><body><p>The garden gate was open.</p><p>The moon rose above the hill.</p></body></html>',
+            f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Example</title></head><body>{body}</body></html>',
         )
 
 

@@ -15,6 +15,11 @@ from ai.core.glossary import (
     validate_model_output,
 )
 from ai.core.term_panel import select_sentences
+from ai.ports.source import TranslatedSegment
+
+
+def _segments(pairs: list[tuple[str, str]]) -> list[TranslatedSegment]:
+    return [TranslatedSegment(f"s{i}", *pair) for i, pair in enumerate(pairs)]
 
 
 def _write_glossary(tmp_path: Path, data: dict[str, object]) -> Path:
@@ -127,7 +132,7 @@ def test_measure_term_usage_counts_each_option_and_each_missing_segment() -> Non
         ("art and party", "艺术"),
     ]
 
-    usage = {item.term: item for item in measure_term_usage(terms, pairs)}
+    usage = {item.term: item for item in measure_term_usage(terms, _segments(pairs))}
 
     leap = usage["Leap of faith"]
     assert (leap.segments, leap.option_counts, leap.missing) == (
@@ -147,7 +152,7 @@ def test_measure_term_usage_does_not_count_a_shorter_option_inside_a_longer_one(
         {"term": "Philosophy of mind", "suggested_translation": "心灵 / 心灵哲学"}
     ]
 
-    usage = measure_term_usage(terms, [("philosophy of mind", "讨论心灵哲学")])
+    usage = measure_term_usage(terms, _segments([("philosophy of mind", "讨论心灵哲学")]))
 
     assert usage[0].option_counts == {"心灵": 0, "心灵哲学": 1}
     assert usage[0].consistent
@@ -158,7 +163,9 @@ def test_measure_term_usage_treats_a_whole_compound_translation_as_one_choice() 
         {"term": "client-server", "suggested_translation": "客户端/服务器架构"}
     ]
 
-    usage = measure_term_usage(terms, [("a client-server design", "一种客户端/服务器架构设计")])
+    usage = measure_term_usage(
+        terms, _segments([("a client-server design", "一种客户端/服务器架构设计")])
+    )
 
     assert usage[0].missing == 0
     assert usage[0].consistent
@@ -169,7 +176,9 @@ def test_measure_term_usage_counts_alternatives_as_other_choices() -> None:
         {"term": "Estrangement", "suggested_translation": "疏离", "alternatives": ["隔阂"]}
     ]
 
-    usage = measure_term_usage(terms, [("estrangement", "疏离"), ("estrangement again", "隔阂")])
+    usage = measure_term_usage(
+        terms, _segments([("estrangement", "疏离"), ("estrangement again", "隔阂")])
+    )
 
     assert usage[0].option_counts == {"疏离": 1, "隔阂": 1}
     assert usage[0].missing == 0
@@ -179,7 +188,7 @@ def test_measure_term_usage_counts_alternatives_as_other_choices() -> None:
 def test_measure_term_usage_skips_a_term_with_no_translation() -> None:
     terms: list[dict[str, object]] = [{"term": "Estrangement", "suggested_translation": " "}]
 
-    assert measure_term_usage(terms, [("estrangement", "任何译文")]) == []
+    assert measure_term_usage(terms, _segments([("estrangement", "任何译文")])) == []
 
 
 _TIERLESS = {
@@ -288,7 +297,7 @@ def test_term_usage_carries_the_tier() -> None:
         {"term": "Unity", "suggested_translation": "统一"},
     ]
 
-    usage = {item.term: item for item in measure_term_usage(terms, [("unity", "统一")])}
+    usage = {item.term: item for item in measure_term_usage(terms, _segments([("unity", "统一")]))}
 
     assert usage["Uniformity"].tier == "preferred"
     assert usage["Unity"].tier is None
@@ -304,7 +313,7 @@ def test_a_fixed_term_using_only_its_alternative_is_drift() -> None:
         }
     ]
 
-    usage = measure_term_usage(terms, [("garden", "园子"), ("a garden", "园子")])
+    usage = measure_term_usage(terms, _segments([("garden", "园子"), ("a garden", "园子")]))
 
     assert usage[0].missing == 2
     assert not usage[0].consistent
@@ -316,7 +325,7 @@ def test_in_a_tiered_glossary_a_term_without_a_tier_is_fixed_for_drift() -> None
         {"term": "unity", "suggested_translation": "统一", "tier": "preferred"},
     ]
 
-    usage = {item.term: item for item in measure_term_usage(terms, [("garden", "园子")])}
+    usage = {item.term: item for item in measure_term_usage(terms, _segments([("garden", "园子")]))}
 
     assert usage["garden"].missing == 1
     assert not usage["garden"].consistent
@@ -327,7 +336,7 @@ def test_in_an_untiered_glossary_alternatives_stay_acceptable() -> None:
         {"term": "garden", "suggested_translation": "花园", "alternatives": ["园子"]}
     ]
 
-    usage = measure_term_usage(terms, [("garden", "园子")])
+    usage = measure_term_usage(terms, _segments([("garden", "园子")]))
 
     assert (usage[0].missing, usage[0].option_counts) == (0, {"花园": 0, "园子": 1})
 
@@ -340,7 +349,7 @@ def test_the_usage_report_finds_the_forms_the_panel_judged() -> None:
         ("Many city states fell.", "都市国家"),
     ]
 
-    usage = measure_term_usage(terms, pairs)[0]
+    usage = measure_term_usage(terms, _segments(pairs))[0]
 
     assert (usage.segments, usage.missing, usage.consistent) == (3, 2, False)
     assert len(select_sentences("city state", [source for source, _ in pairs])) == 3
