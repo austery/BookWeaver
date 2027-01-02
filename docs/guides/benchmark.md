@@ -147,10 +147,13 @@ score. The labels come from AI readers. Results of 2027-01-02, one line per pair
 | --- | --- | --- | --- | --- |
 | First version | `gpt-6.1-sol` low | 44 held out | 20 and 20 of 22 (at least 18) | 4 and 7 of 22 (at most 3) |
 | First version, one run | `gpt-6.2-sol` low | 64 for choosing | 33 of 33 | 14 of 31 |
-| Current | `gpt-6.2-sol` low | 64 for choosing | 29 and 30 of 33 (at least 27) | 7 and 7 of 31 (at most 3) |
+| Second version, in `bench/judge/` | `gpt-6.2-sol` low | 64 for choosing | 29 and 30 of 33 (at least 27) | 7 and 7 of 31 (at most 3) |
+| Severity from 1 to 5, one run | `gpt-6.2-sol` low | 64 for choosing | 23 of 33 from level 4, 32 from level 3 | 7 of 31 from level 4, 16 from level 3 |
 
-Most flags on faithful pairs name a real but slight shift. The current version stopped at the pairs
-for choosing, so its own held-out pairs are still unused.
+Most flags on faithful pairs name a real but slight shift. The check finds
+the known errors, but does not separate serious from slight. Grading from 1 to 5 did not help and
+was not kept (commit 92ce336). No version after the first reached the held-out pairs, so 44 new
+ones are still unused.
 
 The folder holds book text and must be outside a Git checkout. A stopped run reuses its saved
 replies when it is started again with the same name.
