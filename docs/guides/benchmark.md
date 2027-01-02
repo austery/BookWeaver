@@ -135,11 +135,8 @@ model for that folder, even if it stops early, so that the split cannot help to 
 - A finding is void unless its quotes are in the texts. Only an addition may quote no English, and
   only an omission no Chinese.
 - The second call upholds or refutes a finding, or answers unsure. Only an upheld finding counts.
-- The second call gives each upheld finding a severity from 1 (a nuance) to 5 (the main point is
-  lost). `judge-report --serious N` sets the lowest severity that counts as serious; the default is
-  4. Fix the number on the `dev` split, before the first `test` run.
-- A known error counts as caught only if a serious finding quotes English that overlaps the marked
-  words. A faithful pair counts as flagged if it has a serious finding.
+- A known error counts as caught only if an upheld major finding quotes English that overlaps
+  the marked words. A faithful pair counts as flagged if it has an upheld major finding.
 - The report names the cases to read. Read them before trusting the counts: a marked span can
   be too narrow, and a label can be wrong.
 
@@ -150,10 +147,13 @@ score. The labels come from AI readers. Results of 2027-01-02, one line per pair
 | --- | --- | --- | --- | --- |
 | First version | `gpt-6.1-sol` low | 44 held out | 20 and 20 of 22 (at least 18) | 4 and 7 of 22 (at most 3) |
 | First version, one run | `gpt-6.2-sol` low | 64 for choosing | 33 of 33 | 14 of 31 |
-| Second version | `gpt-6.2-sol` low | 64 for choosing | 29 and 30 of 33 (at least 27) | 7 and 7 of 31 (at most 3) |
+| Second version, in `bench/judge/` | `gpt-6.2-sol` low | 64 for choosing | 29 and 30 of 33 (at least 27) | 7 and 7 of 31 (at most 3) |
+| Severity from 1 to 5, one run | `gpt-6.2-sol` low | 64 for choosing | 23 of 33 from level 4, 32 from level 3 | 7 of 31 from level 4, 16 from level 3 |
 
-Most flags on faithful pairs name a real but slight shift. The second version stopped at the pairs
-for choosing, so the new held-out pairs are still unused.
+Most flags on faithful pairs name a real but slight shift. The check finds
+the known errors, but does not separate serious from slight. Grading from 1 to 5 did not help and
+was not kept (commit 92ce336). No version after the first reached the held-out pairs, so 44 new
+ones are still unused.
 
 The folder holds book text and must be outside a Git checkout. A stopped run reuses its saved
 replies when it is started again with the same name.

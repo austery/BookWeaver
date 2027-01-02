@@ -26,8 +26,6 @@ from ai.runtime_factory import create_subscription_provider
 from ai.shared.atomic_write import atomic_write
 
 _BATCH = 11
-# How much a finding matters, from a nuance to the main point of the passage.
-_LEVELS = (1, 2, 3, 4, 5)
 _KINDS = ("omission", "rewrite", "softened", "mistranslation")
 # Models often type these for the printed form; the words are still the same.
 _PLAIN = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "—": "-", "–": "-"})
@@ -50,10 +48,6 @@ class Case:
 
 def _plain(text: str) -> str:
     return re.sub(r"\s+", "", text.translate(_PLAIN))
-
-
-def _is_level(value: object) -> bool:
-    return type(value) is int and value in _LEVELS
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -143,12 +137,12 @@ def _parse_findings(raw: str, batch: Sequence[Case]) -> tuple[list[dict[str, Any
             raise ValueError("A finding names an unknown case")
         finding = {
             key: item.get(key)
-            for key in ("type", "source_quote", "translation_quote", "explanation")
+            for key in ("type", "severity", "source_quote", "translation_quote", "explanation")
         }
-        if not all(isinstance(value, str) for value in finding.values()) or finding["type"] not in (
-            "omission",
-            "distortion",
-            "addition",
+        if (
+            not all(isinstance(value, str) for value in finding.values())
+            or finding["type"] not in ("omission", "distortion", "addition")
+            or finding["severity"] not in ("major", "minor")
         ):
             raise ValueError("A finding has an invalid field")
         case = batch[number - 1]
@@ -177,7 +171,7 @@ def _parse_verdicts(raw: str, count: int) -> list[dict[str, Any]]:
             not isinstance(item, dict)
             or type(item.get("finding")) is not int
             or item.get("verdict") not in ("upheld", "refuted", "unsure")
-            or (item["verdict"] == "upheld" and not _is_level(item.get("severity")))
+            or (item["verdict"] == "upheld" and item.get("severity") not in ("major", "minor"))
             or item["finding"] in verdicts
         ):
             raise ValueError("A verdict has an invalid field")
@@ -308,7 +302,7 @@ def run_judge(
                     {
                         **finding,
                         "verdict": verdict["verdict"],
-                        "severity": verdict.get("severity"),
+                        "final_severity": verdict.get("severity"),
                         "reason": str(verdict.get("reason", "")),
                     }
                 )
@@ -349,12 +343,10 @@ def _located(case: dict[str, Any], finding: dict[str, Any]) -> bool:
     )
 
 
-def _standing(case: dict[str, Any], serious: int) -> str:
-    """What the check says about one case: only an upheld serious finding flags it."""
+def _standing(case: dict[str, Any]) -> str:
+    """What the check says about one case: only an upheld major finding flags it."""
     upheld = [finding for finding in case["findings"] if finding["verdict"] == "upheld"]
-    if not all(_is_level(finding.get("severity")) for finding in upheld):
-        raise ValueError(f"The result for case {case['id']} has no severity from 1 to 5")
-    major = [finding for finding in upheld if finding["severity"] >= serious]
+    major = [finding for finding in upheld if finding["final_severity"] == "major"]
     if case["kind"] is None:
         return "flagged" if major else "minor only" if upheld else "clear"
     if any(_located(case, finding) for finding in major):
@@ -364,11 +356,8 @@ def _standing(case: dict[str, Any], serious: int) -> str:
     return "elsewhere" if major else "missed"
 
 
-def report(paths: Sequence[Path], serious: int = 4) -> str:
-    """Summarise results with case IDs and counts, without book text.
-
-    A finding counts as serious from the severity `serious` upwards.
-    """
+def report(paths: Sequence[Path]) -> str:
+    """Summarise results with case IDs and counts, without book text."""
     lines = [
         "| Run | Prompt | Known errors caught | Caught as minor | Flagged elsewhere | Missed "
         "| Faithful flagged | Faithful, minor only | Void quotes |",
@@ -381,9 +370,7 @@ def report(paths: Sequence[Path], serious: int = 4) -> str:
         name = f"{result['split']}-{result['run']}"
         if name in standings:
             raise ValueError(f"Two results are named {name}; report each folder on its own")
-        standing = standings[name] = {
-            case["id"]: _standing(case, serious) for case in result["cases"]
-        }
+        standing = standings[name] = {case["id"]: _standing(case) for case in result["cases"]}
         bad = [case for case in result["cases"] if case["kind"] is not None]
         good = [case for case in result["cases"] if case["kind"] is None]
         wrong = Counter(standing[case["id"]] for case in bad)

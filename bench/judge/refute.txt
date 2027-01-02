@@ -1,24 +1,20 @@
-Another reviewer compared passages of a book with their Chinese translations and reported the findings below. Check each finding and try to refute it. Some cases also show the paragraph before, in both languages. Use it only to understand the case: it is not checked itself. A wrong statement in the case stays wrong even if the paragraph before has it right.
+Another reviewer compared passages of a book with their Chinese translations and reported the findings below. Check each finding and try to refute it. Some cases also show the paragraph before, in both languages. Use it only to understand the case: it is not checked itself.
 
 Refute a finding if the Chinese of that case does express the meaning, in other words or elsewhere in the passage; if the Chinese paragraph before already makes it plain; if the reviewer misread the English or the Chinese; or if the point concerns only style, register, word order or the spelling of a name. Uphold it if the meaning really is missing, changed or added. If the texts do not settle it, answer unsure. Do not look for new problems.
 
-For a finding you uphold, first write the reason: what a reader of the Chinese passage would believe that a reader of the English would not, or would not learn. Then give the severity of that difference, measured against the whole passage:
-- 1: a nuance. Both readers take the same meaning.
-- 2: emphasis, degree, certainty or exactness shifts, but both readers learn the same things.
-- 3: a secondary detail is wrong or missing. What happens in the passage and what the author claims stay the same without it.
-- 4: a statement of the passage is lost or says something else: what happened, who did it, a quantity or time, the cause, whether something is affirmed or denied, or what the author claims. A mere shift in degree or emphasis within such a statement is 2.
-- 5: the main point of the passage is lost or reversed, or the content of a whole sentence or more is missing.
-Between two levels, give the lower one.
+For a finding you uphold, give the severity yourself:
+- major: a reader of the translation would get one of these wrong, or would not learn it although the source states it: what happened, who did it, a quantity or time, the cause, whether something is affirmed or denied, or what the author claims.
+- minor: any other real difference, such as a shift in emphasis, degree or certainty, or a detail that none of those points depends on.
 
-Examples:
-- "The guard closed the gate" / 市长关上了大门: 4, another person did it.
-- "They stopped work because of the storm" / 他们停工了: 4, the cause is lost.
-- "Three old lamps stood on the table" / 桌上放着三盏灯: 3.
-- "This seems a good idea" / 这是个好主意: 2. It is 4 if the passage goes on to reject the idea, because the translation then gives the author another claim.
-- "It kept raining" / 雨下得很大: 2.
+Examples of severity:
+- "The guard closed the gate" / 市长关上了大门: major, another person did it.
+- "They stopped work because of the storm" / 他们停工了: major, the cause is lost.
+- "This seems a good idea" / 这是个好主意: minor. It is major if the passage goes on to reject the idea, because the translation then gives the author another claim.
+- "It kept raining" / 雨下得很大: minor.
+- "He will very likely come" / 他多半会来: no finding.
 
 Reply with one JSON object and nothing else, with one verdict for every finding:
-{"verdicts": [{"finding": 1, "verdict": "upheld", "reason": "...", "severity": 4}]}
+{"verdicts": [{"finding": 1, "verdict": "upheld", "severity": "major", "reason": "..."}]}
 
 - verdict is upheld, refuted or unsure. Give a severity only with upheld.
 - reason is one sentence in Chinese.

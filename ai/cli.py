@@ -270,13 +270,6 @@ def bench_main(tokens: list[str]) -> None:
     )
     judge_report = commands.add_parser("judge-report", help="Count what the judge caught")
     judge_report.add_argument("files", nargs="+", type=Path, metavar="RESULT")
-    judge_report.add_argument(
-        "--serious",
-        type=int,
-        choices=(2, 3, 4, 5),
-        default=4,
-        help="Lowest severity that counts as serious (default: %(default)s)",
-    )
     args = parser.parse_args(tokens)
     if args.command in ("blind", "blind-report", "judge", "judge-report"):
         _saved_translations_main(parser, args)
@@ -324,7 +317,7 @@ def _saved_translations_main(parser: argparse.ArgumentParser, args: argparse.Nam
 
     try:
         if args.command == "judge-report":
-            print(judge.report(args.files, args.serious), end="")
+            print(judge.report(args.files), end="")
             return
         if args.command == "judge":
             path, used = judge.run_judge(
