@@ -111,7 +111,7 @@ Each call uses a subscription preset.
 ```sh
 uv run bookweaver bench judge --cases CASES.json --split dev --run direct-1 \
   --prompt bench/judge/direct.txt --refute bench/judge/refute.txt \
-  --preset codex-gpt-6.1-sol-low --output FOLDER --max-calls 36
+  --preset codex-gpt-6.2-sol-low --output FOLDER --max-calls 36
 uv run bookweaver bench judge-report FOLDER/dev-direct-1.json
 ```
 
