@@ -128,6 +128,7 @@ def test_every_codex_preset_is_selectable_at_low_effort_as_an_experiment() -> No
         "codex-gpt-6-luna-low",
         "codex-gpt-6.1-terra-low",
         "codex-gpt-6.1-sol-low",
+        "codex-gpt-6.2-sol-low",
         "codex-gpt-6-astra-low",
     }
     assert {(preset.effort, preset.status) for preset in codex.values()} == {("low", "experiment")}

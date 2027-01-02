@@ -153,6 +153,18 @@ _CLI_PRESETS: tuple[_CliPreset, ...] = (
     _CliPreset(
         "codex", "pro", "gpt-6.1-sol", "low", "experiment", 2, _CODEX_LIVE_EVIDENCE, "gpt-6.1-sol"
     ),
+    # Owner request 2027-01-01, for the fidelity check. The tier default stays on 6.1.
+    _CliPreset(
+        "codex",
+        "pro",
+        "gpt-6.2-sol",
+        "low",
+        "experiment",
+        1,
+        _CODEX_EVIDENCE,
+        "gpt-6.2-sol",
+        tier_default=False,
+    ),
     _CliPreset(
         "codex",
         "pro",

@@ -111,7 +111,7 @@ Each call uses a subscription preset.
 ```sh
 uv run bookweaver bench judge --cases CASES.json --split dev --run direct-1 \
   --prompt bench/judge/direct.txt --refute bench/judge/refute.txt \
-  --preset codex-gpt-6.1-sol-low --output FOLDER --max-calls 36
+  --preset codex-gpt-6.2-sol-low --output FOLDER --max-calls 36
 uv run bookweaver bench judge-report FOLDER/dev-direct-1.json
 ```
 
@@ -121,6 +121,9 @@ uv run bookweaver bench judge-report FOLDER/dev-direct-1.json
 {"cases": [{"id": "garden-4", "split": "dev", "source": "...", "translation": "...",
   "kind": "omission", "spans": ["the English words that were lost"]}]}
 ```
+
+A case may also have `context_source` and `context_translation`, the paragraph before in both
+languages. The prompts show it, but it is not checked.
 
 `kind` is `omission`, `rewrite`, `softened` or `mistranslation`, or `null` with no spans for a
 faithful pair. Choose the prompt on the `dev` split. The first `test` run fixes the prompts, cases and
@@ -137,11 +140,17 @@ model for that folder, even if it stops early, so that the split cannot help to 
 - The report names the cases to read. Read them before trusting the counts: a marked span can
   be too narrow, and a label can be wrong.
 
-On 2027-01-02, `direct.txt` with `codex-gpt-6.1-sol-low` did not reach its pass mark. Two runs on
-44 test pairs each caught 20 of 22 known errors (at least 18 needed), but flagged 4 and 7 of 22
-faithful pairs (at most 3 allowed), mostly for real but slight shifts. Use its findings as a list
-of places to read, not as a score. The labels came from one AI reader. Those 44 pairs cannot test
-a revised prompt.
+The check has not reached its pass mark. Use the findings as a list of places to read, not as a
+score. The labels come from AI readers. Results of 2027-01-02, one line per pair of runs:
+
+| Prompt | Model | Pairs | Known errors caught | Faithful pairs flagged |
+| --- | --- | --- | --- | --- |
+| First version | `gpt-6.1-sol` low | 44 held out | 20 and 20 of 22 (at least 18) | 4 and 7 of 22 (at most 3) |
+| First version, one run | `gpt-6.2-sol` low | 64 for choosing | 33 of 33 | 14 of 31 |
+| Current | `gpt-6.2-sol` low | 64 for choosing | 29 and 30 of 33 (at least 27) | 7 and 7 of 31 (at most 3) |
+
+Most flags on faithful pairs name a real but slight shift. The current version stopped at the pairs
+for choosing, so its own held-out pairs are still unused.
 
 The folder holds book text and must be outside a Git checkout. A stopped run reuses its saved
 replies when it is started again with the same name.
