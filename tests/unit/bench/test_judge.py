@@ -229,6 +229,7 @@ def test_test_split_accepts_one_prompt(run: Callable[..., Path]) -> None:
         {"spans": ["absent"]},
         {"spans": []},
         {"source": " "},
+        {"context_source": "x"},
         {"translation": {}},
         {"split": "train"},
         {"kind": "style"},
@@ -240,6 +241,20 @@ def test_unusable_cases_are_refused(tmp_path: Path, change: dict) -> None:
     )
     with pytest.raises(ValueError, match="ase a"):
         judge.load_cases(tmp_path / "cases.json")
+
+
+def test_context_is_shown_but_cannot_be_quoted(run: Callable[..., Path]) -> None:
+    prompts = []
+
+    def reply(prompt: str) -> str:
+        prompts.append(prompt)
+        return json.dumps({"findings": [_finding(1, "The mayor slept")]})
+
+    context = {"context_source": "The mayor slept.", "context_translation": "市长睡着了。"}
+    path = run([_case("a") | context], reply)
+    assert "English before (context only):\nThe mayor slept." in prompts[0]
+    assert "Chinese before (context only):\n市长睡着了。" in prompts[0]
+    assert json.loads(path.read_text())["void_findings"] == 1
 
 
 def test_output_stays_outside_a_checkout(tmp_path: Path, run: Callable[..., Path]) -> None:

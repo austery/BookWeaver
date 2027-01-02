@@ -41,6 +41,9 @@ class Case:
     kind: str | None
     # The English words whose meaning the translation lost or changed.
     spans: tuple[str, ...]
+    # The paragraph before, in both languages. It helps to read the case and is not checked.
+    context_source: str = ""
+    context_translation: str = ""
 
 
 def _plain(text: str) -> str:
@@ -58,6 +61,8 @@ def load_cases(path: Path) -> list[Case]:
                 item["translation"],
                 item["kind"],
                 tuple(item["spans"]),
+                item.get("context_source", ""),
+                item.get("context_translation", ""),
             )
             for item in data["cases"]
         ]
@@ -69,6 +74,9 @@ def load_cases(path: Path) -> list[Case]:
         texts = (case.id, case.source, case.translation, *case.spans)
         if not all(isinstance(text, str) and text.strip() for text in texts):
             raise ValueError(f"Case {case.id} needs text in every field and span")
+        context = (case.context_source, case.context_translation)
+        if context != ("", "") and not all(isinstance(t, str) and t.strip() for t in context):
+            raise ValueError(f"Case {case.id} needs its context in both languages or in neither")
         if case.split not in ("dev", "test"):
             raise ValueError(f"Case {case.id} needs the split dev or test")
         if case.kind is not None and case.kind not in _KINDS:
@@ -95,8 +103,13 @@ def plan_batches(cases: Sequence[Case], seed: str) -> list[list[Case]]:
 def _render(instructions: str, batch: Sequence[Case], findings: Sequence[dict[str, Any]]) -> str:
     parts = [instructions.strip(), ""]
     for number, case in enumerate(batch, 1):
+        parts.append(f"=== Case {number} ===")
+        if case.context_source:
+            parts += [
+                f"English before (context only):\n{case.context_source}",
+                f"Chinese before (context only):\n{case.context_translation}",
+            ]
         parts += [
-            f"=== Case {number} ===",
             f"English:\n{case.source}",
             f"Chinese:\n{case.translation}",
             "",

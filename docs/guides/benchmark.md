@@ -122,6 +122,9 @@ uv run bookweaver bench judge-report FOLDER/dev-direct-1.json
   "kind": "omission", "spans": ["the English words that were lost"]}]}
 ```
 
+A case may also have `context_source` and `context_translation`, the paragraph before in both
+languages. The prompts show it, but it is not checked.
+
 `kind` is `omission`, `rewrite`, `softened` or `mistranslation`, or `null` with no spans for a
 faithful pair. Choose the prompt on the `dev` split. The first `test` run fixes the prompts, cases and
 model for that folder, even if it stops early, so that the split cannot help to choose the prompt.
@@ -137,11 +140,11 @@ model for that folder, even if it stops early, so that the split cannot help to 
 - The report names the cases to read. Read them before trusting the counts: a marked span can
   be too narrow, and a label can be wrong.
 
-On 2027-01-02, `direct.txt` with `codex-gpt-6.1-sol-low` did not reach its pass mark. Two runs on
-44 test pairs each caught 20 of 22 known errors (at least 18 needed), but flagged 4 and 7 of 22
-faithful pairs (at most 3 allowed), mostly for real but slight shifts. Use its findings as a list
-of places to read, not as a score. The labels came from one AI reader. Those 44 pairs cannot test
-a revised prompt.
+On 2027-01-02, the first version of `direct.txt` with `codex-gpt-6.1-sol-low` did not reach its
+pass mark. Two runs on 44 test pairs each caught 20 of 22 known errors (at least 18 needed), but
+flagged 4 and 7 of 22 faithful pairs (at most 3 allowed), mostly for real but slight shifts. Use
+the findings as a list of places to read, not as a score. The labels came from one AI reader.
+Those 44 pairs cannot test a revised prompt.
 
 The folder holds book text and must be outside a Git checkout. A stopped run reuses its saved
 replies when it is started again with the same name.

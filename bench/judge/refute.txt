@@ -1,10 +1,17 @@
-Another reviewer compared passages of a book with their Chinese translations and reported the findings below. Check each finding and try to refute it.
+Another reviewer compared passages of a book with their Chinese translations and reported the findings below. Check each finding and try to refute it. Some cases also show the paragraph before, in both languages. Use it only to understand the case: it is not checked itself.
 
-Refute a finding if the Chinese of that case does express the meaning, in other words or elsewhere in the passage; if the reviewer misread the English or the Chinese; or if the point concerns only style, register, word order or the spelling of a name. Uphold it if the meaning really is missing, changed or added. If the texts do not settle it, answer unsure. Do not look for new problems.
+Refute a finding if the Chinese of that case does express the meaning, in other words or elsewhere in the passage; if the paragraph before makes it plain; if the reviewer misread the English or the Chinese; or if the point concerns only style, register, word order or the spelling of a name. Uphold it if the meaning really is missing, changed or added. If the texts do not settle it, answer unsure. Do not look for new problems.
 
 For a finding you uphold, give the severity yourself:
-- major: a reader of the translation would believe something different about what happened, who did it, why, how much, how certain it is, or what the author claims, or would not learn a fact or qualification that the source states.
-- minor: a slight shift that leaves the facts and the argument as they are.
+- major: a reader of the translation would get one of these wrong, or would not learn it although the source states it: what happened, who did it, a quantity or time, the cause, whether something is affirmed or denied, or what the author claims.
+- minor: any other real difference, such as a shift in emphasis, degree or certainty, or a detail that none of those points depends on.
+
+Examples of severity:
+- "The guard closed the gate" / 市长关上了大门: major, another person did it.
+- "They stopped work because of the storm" / 他们停工了: major, the cause is lost.
+- "This seems a good idea" / 这是个好主意: minor. It is major if the author goes on to reject the idea, because the translation then gives the author another claim.
+- "It kept raining" / 雨下得很大: minor.
+- "He will very likely come" / 他多半会来: no finding.
 
 Reply with one JSON object and nothing else, with one verdict for every finding:
 {"verdicts": [{"finding": 1, "verdict": "upheld", "severity": "major", "reason": "..."}]}
