@@ -54,6 +54,53 @@ alternates which configuration goes first. The benchmark uses the built-in
 Chinese EPUB prompt. To include terminology, put a glossary in
 `bench/glossary.local.json` before planning.
 
+## Blind reading
+
+`bench blind` turns saved translations into one local HTML page. It never calls a model.
+Each excerpt shows the same passage from two to four versions in random order, without
+names. The reader marks the best one (or several, as a tie), "all poor", or "skip", and can
+mark a version whose source they recognise. The English stays hidden until asked for. The
+names and a side-by-side table with the English appear only after every excerpt has an
+answer, and the answers are then locked.
+
+```sh
+uv run bookweaver bench blind --manifest MANIFEST.json --output PAGE.html
+uv run bookweaver bench blind-report PAGE.key.json blind-SESSION.result.json
+```
+
+The manifest is a local file. Relative paths start at its folder:
+
+```json
+{
+  "book": "garden",
+  "genre": "essay",
+  "source": "book.epub",
+  "versions": {"old": "old/checkpoint.json", "new": "runs/ID/chapter-0.json", "published": "published.json"},
+  "reference": "published",
+  "note": "Shown after the reveal, for example which settings differ.",
+  "excerpts": [{"segments": ["chapter.xhtml::4", "chapter.xhtml::5"]}]
+}
+```
+
+A version is a translation checkpoint, a benchmark evidence file (its first trial is used)
+or a plain map from segment ID to text. The plain map suits a published translation that
+was aligned by hand. Only an evidence file records its source text, and the command checks
+it against the book; for the other two, make sure that the segment IDs belong to this EPUB.
+`reference` marks such a version; it is a comparison point, not an
+answer key. Record known differences other than the one under test in `note`.
+
+One page holds at most three excerpts unless `--limit` says otherwise. The command prints
+how many Chinese characters there are to read. `--seed` repeats an earlier order.
+
+The page and its `.key.json` contain book text or version names, so the command refuses to
+write inside a Git checkout. The browser keeps the progress, so open the page again in the
+same browser to continue. The result file holds only the letters; the key links them to versions and segments.
+
+The report counts each pair of versions by book. Ties, "all poor", skipped and unread
+excerpts are counted apart. An excerpt with a recognised version does not count for the
+pairs of that version. Use the segment IDs to look up fidelity findings for the same
+passage; a preference says nothing about fidelity.
+
 ## Outputs and suite indexes
 
 The runner writes one baseline-schema metrics JSON file per attempted
