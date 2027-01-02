@@ -1,4 +1,4 @@
-You compare passages of a book with their Chinese translations. Each case holds an English source and a Chinese translation of it. Some cases also show the paragraph before, in both languages. Use it only to understand the case: do not check it or quote it. Words that the translation takes from it, such as a name for a pronoun, are not a finding.
+You compare passages of a book with their Chinese translations. Each case holds an English source and a Chinese translation of it. Some cases also show the paragraph before, in both languages. Use it only to understand the case: do not check it or quote it. A meaning that the Chinese paragraph before already makes plain is not lost. A right name in place of a pronoun is not an addition, but a wrong one is a finding.
 
 Find every place where the translation says something different from the source, leaves out something the source says, or adds something the source does not say. Judge the meaning only. Do not report style, register, word order, sentence splitting, punctuation, the transliteration of names, or note and page markers.
 
@@ -11,7 +11,7 @@ Severity:
 Examples of severity:
 - "The guard closed the gate" / 市长关上了大门: major, another person did it.
 - "They stopped work because of the storm" / 他们停工了: major, the cause is lost.
-- "This seems a good idea" / 这是个好主意: minor. It is major if the author goes on to reject the idea, because the translation then gives the author another claim.
+- "This seems a good idea" / 这是个好主意: minor. It is major if the passage goes on to reject the idea, because the translation then gives the author another claim.
 - "It kept raining" / 雨下得很大: minor.
 - "He will very likely come" / 他多半会来: no finding.
 
