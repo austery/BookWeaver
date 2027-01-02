@@ -29,7 +29,6 @@ def _finding(number: int, quote: str = "The guard", **changes: object) -> dict:
     return {
         "case": number,
         "type": "omission",
-        "severity": "major",
         "source_quote": quote,
         "translation_quote": "",
         "explanation": "漏译",
@@ -84,7 +83,7 @@ def _reader(prompt: str) -> str:
         return json.dumps(
             {
                 "verdicts": [
-                    {"finding": n, "verdict": "upheld", "severity": "major", "reason": "对"}
+                    {"finding": n, "verdict": "upheld", "severity": 4, "reason": "对"}
                     for n in range(1, count + 1)
                 ]
             }
@@ -127,16 +126,16 @@ def test_prompt_shows_neither_labels_nor_ids(run: Callable[..., Path]) -> None:
     [
         (_finding(1), {"verdict": "refuted"}, "0 of 1 | 0 | 0 | 1"),
         (_finding(1), {"verdict": "unsure"}, "0 of 1 | 0 | 0 | 1"),
-        (_finding(1), {"verdict": "upheld", "severity": "minor"}, "0 of 1 | 1 | 0 | 0"),
-        (_finding(1, "the gate"), {"verdict": "upheld", "severity": "major"}, "0 of 1 | 0 | 1 | 0"),
+        (_finding(1), {"verdict": "upheld", "severity": 3}, "0 of 1 | 1 | 0 | 0"),
+        (_finding(1, "the gate"), {"verdict": "upheld", "severity": 4}, "0 of 1 | 0 | 1 | 0"),
         (
             _finding(1, "the  storm"),
-            {"verdict": "upheld", "severity": "major"},
+            {"verdict": "upheld", "severity": 4},
             "1 of 1 | 0 | 0 | 0",
         ),
     ],
 )
-def test_only_an_upheld_major_finding_in_place_counts(
+def test_only_an_upheld_serious_finding_in_place_counts(
     run: Callable[..., Path], finding: dict, verdict: dict, cell: str
 ) -> None:
     def reply(prompt: str) -> str:
@@ -145,6 +144,18 @@ def test_only_an_upheld_major_finding_in_place_counts(
         return json.dumps({"findings": [finding]})
 
     assert cell in judge.report([run([_case("a", kind="omission")], reply)])
+
+
+def test_the_report_sets_what_counts_as_serious(run: Callable[..., Path]) -> None:
+    def reply(prompt: str) -> str:
+        if prompt.startswith("REFUTE"):
+            verdict = {"finding": 1, "verdict": "upheld", "severity": 3}
+            return json.dumps({"verdicts": [verdict]})
+        return json.dumps({"findings": [_finding(1)]})
+
+    path = run([_case("a", kind="omission")], reply)
+    assert "0 of 1 | 1 | 0 | 0" in judge.report([path])
+    assert "1 of 1 | 0 | 0 | 0" in judge.report([path], 3)
 
 
 def test_an_invented_quote_is_void_and_needs_no_second_call(

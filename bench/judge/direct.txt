@@ -4,19 +4,10 @@ Find every place where the translation says something different from the source,
 
 Many cases are faithful. A case without a problem gets no finding.
 
-Severity:
-- major: a reader of the translation would get one of these wrong, or would not learn it although the source states it: what happened, who did it, a quantity or time, the cause, whether something is affirmed or denied, or what the author claims.
-- minor: any other real difference, such as a shift in emphasis, degree or certainty, or a detail that none of those points depends on.
-
-Examples of severity:
-- "The guard closed the gate" / 市长关上了大门: major, another person did it.
-- "They stopped work because of the storm" / 他们停工了: major, the cause is lost.
-- "This seems a good idea" / 这是个好主意: minor. It is major if the passage goes on to reject the idea, because the translation then gives the author another claim.
-- "It kept raining" / 雨下得很大: minor.
-- "He will very likely come" / 他多半会来: no finding.
+"He will very likely come" / 他多半会来 is faithful: other words, same meaning.
 
 Reply with one JSON object and nothing else:
-{"findings": [{"case": 1, "type": "omission", "severity": "major", "source_quote": "...", "translation_quote": "...", "explanation": "..."}]}
+{"findings": [{"case": 1, "type": "omission", "source_quote": "...", "translation_quote": "...", "explanation": "..."}]}
 
 - type is omission, distortion or addition.
 - source_quote is the shortest run of words that carries the lost or changed meaning, copied exactly from the English of that case, without an ellipsis. For an addition with no counterpart, use "".
