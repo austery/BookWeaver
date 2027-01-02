@@ -158,6 +158,21 @@ def test_the_report_sets_what_counts_as_serious(run: Callable[..., Path]) -> Non
     assert "1 of 1 | 0 | 0 | 0" in judge.report([path], 3)
 
 
+def test_a_severity_is_a_whole_number(run: Callable[..., Path]) -> None:
+    def reply(prompt: str) -> str:
+        return _reader(prompt).replace('"severity": 4', '"severity": true')
+
+    with pytest.raises(ValueError, match="unusable twice"):
+        run([_case("a", kind="omission")], reply)
+
+
+def test_report_refuses_the_old_severities(run: Callable[..., Path]) -> None:
+    path = run([_case("a", kind="omission")], _reader)
+    path.write_text(path.read_text().replace('"severity": 4', '"severity": "major"'))
+    with pytest.raises(ValueError, match="severity from 1 to 5"):
+        judge.report([path])
+
+
 def test_an_invented_quote_is_void_and_needs_no_second_call(
     run: Callable[..., Path], tmp_path: Path
 ) -> None:

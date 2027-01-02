@@ -52,6 +52,10 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", "", text.translate(_PLAIN))
 
 
+def _is_level(value: object) -> bool:
+    return type(value) is int and value in _LEVELS
+
+
 def load_cases(path: Path) -> list[Case]:
     data = read_json(path)
     try:
@@ -173,7 +177,7 @@ def _parse_verdicts(raw: str, count: int) -> list[dict[str, Any]]:
             not isinstance(item, dict)
             or type(item.get("finding")) is not int
             or item.get("verdict") not in ("upheld", "refuted", "unsure")
-            or (item["verdict"] == "upheld" and item.get("severity") not in _LEVELS)
+            or (item["verdict"] == "upheld" and not _is_level(item.get("severity")))
             or item["finding"] in verdicts
         ):
             raise ValueError("A verdict has an invalid field")
@@ -348,6 +352,8 @@ def _located(case: dict[str, Any], finding: dict[str, Any]) -> bool:
 def _standing(case: dict[str, Any], serious: int) -> str:
     """What the check says about one case: only an upheld serious finding flags it."""
     upheld = [finding for finding in case["findings"] if finding["verdict"] == "upheld"]
+    if not all(_is_level(finding.get("severity")) for finding in upheld):
+        raise ValueError(f"The result for case {case['id']} has no severity from 1 to 5")
     major = [finding for finding in upheld if finding["severity"] >= serious]
     if case["kind"] is None:
         return "flagged" if major else "minor only" if upheld else "clear"

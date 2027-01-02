@@ -6,7 +6,7 @@ For a finding you uphold, first write the reason: what a reader of the Chinese p
 - 1: a nuance. Both readers take the same meaning.
 - 2: emphasis, degree, certainty or exactness shifts, but both readers learn the same things.
 - 3: a secondary detail is wrong or missing. What happens in the passage and what the author claims stay the same without it.
-- 4: a statement of the passage is lost or says something else: what happened, who did it, a quantity or time, the cause, whether something is affirmed or denied, or what the author claims.
+- 4: a statement of the passage is lost or says something else: what happened, who did it, a quantity or time, the cause, whether something is affirmed or denied, or what the author claims. A mere shift in degree or emphasis within such a statement is 2.
 - 5: the main point of the passage is lost or reversed, or the content of a whole sentence or more is missing.
 Between two levels, give the lower one.
 
