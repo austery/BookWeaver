@@ -123,12 +123,15 @@ uv run bookweaver bench judge-report FOLDER/dev-direct-1.json
 ```
 
 `kind` is `omission`, `rewrite`, `softened` or `mistranslation`, or `null` with no spans for a
-faithful pair. Choose the prompt on the `dev` split. The `test` split accepts one set of
-inputs per folder, so that it cannot help to choose the prompt.
+faithful pair. Choose the prompt on the `dev` split. The first `test` run fixes the prompts, cases and
+model for that folder, even if it stops early, so that the split cannot help to choose the prompt.
 
 - `--max-calls` covers every command that writes to the same folder, and each retry and
   compatibility probe counts. Pass the approved number.
-- A finding is void unless its quotes are in the texts.
+- One command at a time can use a folder.
+- A finding is void unless its quotes are in the texts. Only an addition may quote no English, and
+  only an omission no Chinese.
+- The second call upholds or refutes a finding, or answers unsure. Only an upheld finding counts.
 - A known error counts as caught only if an upheld major finding quotes English that overlaps
   the marked words. A faithful pair counts as flagged if it has an upheld major finding.
 - The report names the cases to read. Read them before trusting the counts: a marked span can

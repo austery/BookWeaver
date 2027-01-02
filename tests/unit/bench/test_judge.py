@@ -1,5 +1,6 @@
 """Check the judge's bookkeeping with synthetic pairs and an offline model."""
 
+import fcntl
 import json
 import re
 from collections.abc import Callable
@@ -83,7 +84,7 @@ def _reader(prompt: str) -> str:
         return json.dumps(
             {
                 "verdicts": [
-                    {"finding": n, "upheld": True, "severity": "major", "reason": "对"}
+                    {"finding": n, "verdict": "upheld", "severity": "major", "reason": "对"}
                     for n in range(1, count + 1)
                 ]
             }
@@ -124,10 +125,15 @@ def test_prompt_shows_neither_labels_nor_ids(run: Callable[..., Path]) -> None:
 @pytest.mark.parametrize(
     ("finding", "verdict", "cell"),
     [
-        (_finding(1), {"upheld": False}, "0 of 1 | 0 | 0 | 1"),
-        (_finding(1), {"upheld": True, "severity": "minor"}, "0 of 1 | 1 | 0 | 0"),
-        (_finding(1, "the gate"), {"upheld": True, "severity": "major"}, "0 of 1 | 0 | 1 | 0"),
-        (_finding(1, "the  storm"), {"upheld": True, "severity": "major"}, "1 of 1 | 0 | 0 | 0"),
+        (_finding(1), {"verdict": "refuted"}, "0 of 1 | 0 | 0 | 1"),
+        (_finding(1), {"verdict": "unsure"}, "0 of 1 | 0 | 0 | 1"),
+        (_finding(1), {"verdict": "upheld", "severity": "minor"}, "0 of 1 | 1 | 0 | 0"),
+        (_finding(1, "the gate"), {"verdict": "upheld", "severity": "major"}, "0 of 1 | 0 | 1 | 0"),
+        (
+            _finding(1, "the  storm"),
+            {"verdict": "upheld", "severity": "major"},
+            "1 of 1 | 0 | 0 | 0",
+        ),
     ],
 )
 def test_only_an_upheld_major_finding_in_place_counts(
@@ -170,16 +176,63 @@ def test_a_broken_reply_is_asked_for_once_more(run: Callable[..., Path], tmp_pat
         run([_case("a")], lambda prompt: "sorry", run="two")
 
 
+def test_an_addition_without_english_flags_a_faithful_pair(run: Callable[..., Path]) -> None:
+    added = _finding(1, "", type="addition", translation_quote="暴风雨")
+
+    def reply(prompt: str) -> str:
+        return _reader(prompt) if prompt.startswith("REFUTE") else json.dumps({"findings": [added]})
+
+    text = judge.report([run([_case("a")], reply)])
+    assert "| 0 of 0 | 0 | 0 | 0 | 1 of 1 | 0 | 0 |" in text
+    # On a known error it names no English, so it is not the marked place.
+    text = judge.report(
+        [run([_case("b", kind="omission") | {"translation": "暴风雨"}], reply, run="two")]
+    )
+    assert "| 0 of 1 | 0 | 1 | 0 |" in text
+
+
+def test_one_run_at_a_time_per_folder(run: Callable[..., Path], tmp_path: Path) -> None:
+    (tmp_path / "out").mkdir()
+    with (tmp_path / "out/.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(ValueError, match="Another judge run"):
+            run([_case("a")], _reader)
+    run([_case("a")], _reader)
+
+
+def test_report_refuses_two_results_with_one_name(run: Callable[..., Path]) -> None:
+    path = run([_case("a")], _reader)
+    with pytest.raises(ValueError, match="Two results"):
+        judge.report([path, path])
+
+
+def test_a_stopped_test_run_still_fixes_the_prompt(run: Callable[..., Path]) -> None:
+    cases = [_case("a", split="test", kind="omission")]
+    with pytest.raises(ValueError, match="limit of 1"):
+        run(cases, _reader, split="test", max_calls=1)
+    with pytest.raises(ValueError, match="accepts one prompt"):
+        run(cases, _reader, split="test", prompt="BETTER")
+    run(cases, _reader, split="test")
+
+
 def test_test_split_accepts_one_prompt(run: Callable[..., Path]) -> None:
     cases = [_case("a", split="test")]
     run(cases, _reader, split="test")
     run(cases, _reader, split="test", run="two")
-    with pytest.raises(ValueError, match="needs one prompt"):
+    with pytest.raises(ValueError, match="accepts one prompt"):
         run(cases, _reader, split="test", run="three", prompt="BETTER")
 
 
 @pytest.mark.parametrize(
-    "change", [{"spans": ["absent"]}, {"spans": []}, {"split": "train"}, {"kind": "style"}]
+    "change",
+    [
+        {"spans": ["absent"]},
+        {"spans": []},
+        {"source": " "},
+        {"translation": {}},
+        {"split": "train"},
+        {"kind": "style"},
+    ],
 )
 def test_unusable_cases_are_refused(tmp_path: Path, change: dict) -> None:
     (tmp_path / "cases.json").write_text(

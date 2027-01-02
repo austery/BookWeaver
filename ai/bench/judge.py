@@ -6,12 +6,14 @@ first one found. Cases, replies and results hold book text, so they stay outside
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import random
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -59,9 +61,14 @@ def load_cases(path: Path) -> list[Case]:
             )
             for item in data["cases"]
         ]
+        if not all(isinstance(item["spans"], list) for item in data["cases"]):
+            raise TypeError("spans must be a list")
     except (KeyError, TypeError) as exc:
         raise ValueError(f"Cannot read the cases in {path}") from exc
     for case in cases:
+        texts = (case.id, case.source, case.translation, *case.spans)
+        if not all(isinstance(text, str) and text.strip() for text in texts):
+            raise ValueError(f"Case {case.id} needs text in every field and span")
         if case.split not in ("dev", "test"):
             raise ValueError(f"Case {case.id} needs the split dev or test")
         if case.kind is not None and case.kind not in _KINDS:
@@ -129,9 +136,10 @@ def _parse_findings(raw: str, batch: Sequence[Case]) -> tuple[list[dict[str, Any
         source_quote = _plain(finding["source_quote"])
         translation_quote = _plain(finding["translation_quote"])
         if (
-            not source_quote
-            or source_quote not in _plain(case.source)
+            source_quote not in _plain(case.source)
             or translation_quote not in _plain(case.translation)
+            # Only words without a counterpart may leave the other side empty.
+            or (not source_quote and finding["type"] != "addition")
             or (not translation_quote and finding["type"] != "omission")
         ):
             void += 1
@@ -149,8 +157,8 @@ def _parse_verdicts(raw: str, count: int) -> list[dict[str, Any]]:
         if (
             not isinstance(item, dict)
             or type(item.get("finding")) is not int
-            or type(item.get("upheld")) is not bool
-            or (item["upheld"] and item.get("severity") not in ("major", "minor"))
+            or item.get("verdict") not in ("upheld", "refuted", "unsure")
+            or (item["verdict"] == "upheld" and item.get("severity") not in ("major", "minor"))
             or item["finding"] in verdicts
         ):
             raise ValueError("A verdict has an invalid field")
@@ -175,6 +183,17 @@ class CallLedger:
         atomic_write(self._path, json.dumps({"used": self.used}) + "\n")
 
 
+@contextmanager
+def _exclusive(output: Path) -> Iterator[None]:
+    """Let one command at a time use the folder, so that the call count stays right."""
+    with (output / ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(f"Another judge run is using {output}") from exc
+        yield
+
+
 def run_judge(
     cases_path: Path,
     output: Path,
@@ -191,6 +210,8 @@ def run_judge(
     refuse_checkout(output / "result")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", run):
         raise ValueError("The run name takes lowercase letters, digits and hyphens")
+    if f"{split}-{run}" == "test-inputs":
+        raise ValueError("The run name inputs is taken")
     cases = load_cases(cases_path)
     selected = [case for case in cases if case.split == split]
     if not selected:
@@ -210,77 +231,82 @@ def run_judge(
         "cases_sha256": hashlib.sha256(cases_path.read_bytes()).hexdigest(),
     }
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
-    result_path = output / f"{split}-{run}.json"
-    if result_path.exists():
-        raise ValueError(f"{result_path} exists; choose another run name")
-    if split == "test":
-        # Otherwise the held-out cases would help to choose the prompt.
-        for earlier in output.glob("test-*.json"):
-            if read_json(earlier)["pins"] != pins:
+    with _exclusive(output):
+        result_path = output / f"{split}-{run}.json"
+        if result_path.exists():
+            raise ValueError(f"{result_path} exists; choose another run name")
+        if split == "test":
+            # Otherwise the held-out cases would help to choose the prompt. Saved before the first
+            # call, so a stopped run counts too.
+            pinned = output / "test-inputs.json"
+            if not pinned.exists():
+                atomic_write(pinned, json.dumps(pins, indent=2) + "\n")
+            elif read_json(pinned) != pins:
                 raise ValueError(
-                    f"{earlier.name} used other inputs; the test split needs one prompt"
+                    "The test split already ran with other inputs; it accepts one prompt"
                 )
 
-    ledger = CallLedger(output / "calls.json", max_calls)
-    provider = create_subscription_provider(
-        model, protocol="delimiter", config=config, before_model_call=ledger.reserve
-    )
-
-    def ask[T](prompt: str, parse: Callable[[str], T]) -> T:
-        digest = hashlib.sha256(f"{model.model_id}\n{run}\n{prompt}".encode()).hexdigest()
-        saved = output / "replies" / f"{split}-{run}-{digest[:24]}.txt"
-        if saved.exists():
-            return parse(saved.read_text(encoding="utf-8"))
-        for attempt in range(2):
-            raw = provider.translate_batch([prompt], system_prompt="")[0]
-            try:
-                parsed = parse(raw)
-            except ValueError as exc:
-                # Kept for inspection under a name that is never reused.
-                atomic_write(saved.with_suffix(f".bad{ledger.used}"), raw)
-                problem = exc
-                continue
-            atomic_write(saved, raw)
-            return parsed
-        raise ValueError(f"The judge's reply was unusable twice: {problem}")
-
-    outcomes: dict[str, list[dict[str, Any]]] = {case.id: [] for case in selected}
-    void = 0
-    # The same order for every prompt, a new one for every test run.
-    for batch in plan_batches(selected, f"{split}:{run if split == 'test' else ''}"):
-        findings, voided = ask(
-            _render(instructions, batch, ()), lambda raw, batch=batch: _parse_findings(raw, batch)
+        ledger = CallLedger(output / "calls.json", max_calls)
+        provider = create_subscription_provider(
+            model, protocol="delimiter", config=config, before_model_call=ledger.reserve
         )
-        void += voided
-        if not findings:
-            continue
-        verdicts = ask(
-            _render(refutation, batch, findings),
-            lambda raw, count=len(findings): _parse_verdicts(raw, count),
-        )
-        for finding, verdict in zip(findings, verdicts, strict=True):
-            outcomes[finding["id"]].append(
-                {
-                    **finding,
-                    "upheld": verdict["upheld"],
-                    "final_severity": verdict["severity"] if verdict["upheld"] else None,
-                    "reason": str(verdict.get("reason", "")),
-                }
+
+        def ask[T](prompt: str, parse: Callable[[str], T]) -> T:
+            digest = hashlib.sha256(f"{model.model_id}\n{run}\n{prompt}".encode()).hexdigest()
+            saved = output / "replies" / f"{split}-{run}-{digest[:24]}.txt"
+            if saved.exists():
+                return parse(saved.read_text(encoding="utf-8"))
+            for attempt in range(2):
+                raw = provider.translate_batch([prompt], system_prompt="")[0]
+                try:
+                    parsed = parse(raw)
+                except ValueError as exc:
+                    # Kept for inspection under a name that is never reused.
+                    atomic_write(saved.with_suffix(f".bad{ledger.used}"), raw)
+                    problem = exc
+                    continue
+                atomic_write(saved, raw)
+                return parsed
+            raise ValueError(f"The judge's reply was unusable twice: {problem}")
+
+        outcomes: dict[str, list[dict[str, Any]]] = {case.id: [] for case in selected}
+        void = 0
+        # The same order for every prompt, a new one for every test run.
+        for batch in plan_batches(selected, f"{split}:{run if split == 'test' else ''}"):
+            findings, voided = ask(
+                _render(instructions, batch, ()),
+                lambda raw, batch=batch: _parse_findings(raw, batch),
             )
-    result = {
-        "split": split,
-        "run": run,
-        "prompt": prompt_path.stem,
-        "pins": pins,
-        "runtime_version": provider.runtime_version,
-        "void_findings": void,
-        "cases": [
-            {**asdict(case), "findings": outcomes[case.id]}
-            for case in sorted(selected, key=lambda case: case.id)
-        ],
-    }
-    atomic_write(result_path, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    return result_path, ledger.used
+            void += voided
+            if not findings:
+                continue
+            verdicts = ask(
+                _render(refutation, batch, findings),
+                lambda raw, count=len(findings): _parse_verdicts(raw, count),
+            )
+            for finding, verdict in zip(findings, verdicts, strict=True):
+                outcomes[finding["id"]].append(
+                    {
+                        **finding,
+                        "verdict": verdict["verdict"],
+                        "final_severity": verdict.get("severity"),
+                        "reason": str(verdict.get("reason", "")),
+                    }
+                )
+        result = {
+            "split": split,
+            "run": run,
+            "prompt": prompt_path.stem,
+            "pins": pins,
+            "runtime_version": provider.runtime_version,
+            "void_findings": void,
+            "cases": [
+                {**asdict(case), "findings": outcomes[case.id]}
+                for case in sorted(selected, key=lambda case: case.id)
+            ],
+        }
+        atomic_write(result_path, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        return result_path, ledger.used
 
 
 def _located(case: dict[str, Any], finding: dict[str, Any]) -> bool:
@@ -289,6 +315,8 @@ def _located(case: dict[str, Any], finding: dict[str, Any]) -> bool:
 
     def places(text: str) -> list[range]:
         plain = _plain(text)
+        if not plain:
+            return []
         return [
             range(match.start(), match.start() + len(plain))
             for match in re.finditer(f"(?={re.escape(plain)})", source)
@@ -304,7 +332,7 @@ def _located(case: dict[str, Any], finding: dict[str, Any]) -> bool:
 
 def _standing(case: dict[str, Any]) -> str:
     """What the check says about one case: only an upheld major finding flags it."""
-    upheld = [finding for finding in case["findings"] if finding["upheld"]]
+    upheld = [finding for finding in case["findings"] if finding["verdict"] == "upheld"]
     major = [finding for finding in upheld if finding["final_severity"] == "major"]
     if case["kind"] is None:
         return "flagged" if major else "minor only" if upheld else "clear"
@@ -327,9 +355,9 @@ def report(paths: Sequence[Path]) -> str:
     for path in paths:
         result = read_json(path)
         name = f"{result['split']}-{result['run']}"
-        standing = standings.setdefault(
-            name, {case["id"]: _standing(case) for case in result["cases"]}
-        )
+        if name in standings:
+            raise ValueError(f"Two results are named {name}; report each folder on its own")
+        standing = standings[name] = {case["id"]: _standing(case) for case in result["cases"]}
         bad = [case for case in result["cases"] if case["kind"] is not None]
         good = [case for case in result["cases"] if case["kind"] is None]
         wrong = Counter(standing[case["id"]] for case in bad)

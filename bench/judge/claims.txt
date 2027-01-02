@@ -16,7 +16,7 @@ Reply with one JSON object and nothing else:
 {"claims": [{"case": 1, "claim": "...", "chinese": "..."}], "findings": [{"case": 1, "type": "omission", "severity": "major", "source_quote": "...", "translation_quote": "...", "explanation": "..."}]}
 
 - type is omission, distortion or addition.
-- source_quote is the shortest run of words that carries the lost or changed meaning, copied exactly from the English of that case, without an ellipsis.
+- source_quote is the shortest run of words that carries the lost or changed meaning, copied exactly from the English of that case, without an ellipsis. For an addition with no counterpart, use "".
 - translation_quote is the Chinese it corresponds to, copied exactly and without an ellipsis. For an omission with no counterpart, use "".
 - explanation is one sentence in Chinese.
 - With no problem in any case, findings is an empty list.

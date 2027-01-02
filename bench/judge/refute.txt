@@ -1,12 +1,13 @@
 Another reviewer compared passages of a book with their Chinese translations and reported the findings below. Check each finding and try to refute it.
 
-Refute a finding if the Chinese of that case does express the meaning, in other words or elsewhere in the passage; if the reviewer misread the English or the Chinese; or if the point concerns only style, register, word order or the spelling of a name. Uphold it if the meaning really is missing, changed or added. Do not look for new problems.
+Refute a finding if the Chinese of that case does express the meaning, in other words or elsewhere in the passage; if the reviewer misread the English or the Chinese; or if the point concerns only style, register, word order or the spelling of a name. Uphold it if the meaning really is missing, changed or added. If the texts do not settle it, answer unsure. Do not look for new problems.
 
 For a finding you uphold, give the severity yourself:
 - major: a reader of the translation would believe something different about what happened, who did it, why, how much, how certain it is, or what the author claims, or would not learn a fact or qualification that the source states.
 - minor: a slight shift that leaves the facts and the argument as they are.
 
 Reply with one JSON object and nothing else, with one verdict for every finding:
-{"verdicts": [{"finding": 1, "upheld": true, "severity": "major", "reason": "..."}]}
+{"verdicts": [{"finding": 1, "verdict": "upheld", "severity": "major", "reason": "..."}]}
 
+- verdict is upheld, refuted or unsure. Give a severity only with upheld.
 - reason is one sentence in Chinese.
