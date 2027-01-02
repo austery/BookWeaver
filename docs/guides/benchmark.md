@@ -101,6 +101,42 @@ excerpts are counted apart. An excerpt with a recognised version does not count 
 pairs of that version. Use the segment IDs to look up fidelity findings for the same
 passage; a preference says nothing about fidelity.
 
+## Testing a fidelity-check prompt
+
+`bench judge` measures whether a prompt that looks for translation errors can be trusted. It
+runs on pairs whose errors are already known, mixed with faithful pairs. One call looks for
+errors in a batch of up to 11 pairs, and a second call tries to refute what the first found.
+Each call uses a subscription preset.
+
+```sh
+uv run bookweaver bench judge --cases CASES.json --split dev --run direct-1 \
+  --prompt bench/judge/direct.txt --refute bench/judge/refute.txt \
+  --preset codex-gpt-6.1-sol-low --output FOLDER --max-calls 36
+uv run bookweaver bench judge-report FOLDER/dev-direct-1.json
+```
+
+`CASES.json` is a local file:
+
+```json
+{"cases": [{"id": "garden-4", "split": "dev", "source": "...", "translation": "...",
+  "kind": "omission", "spans": ["the English words that were lost"]}]}
+```
+
+`kind` is `omission`, `rewrite`, `softened` or `mistranslation`, or `null` with no spans for a
+faithful pair. Choose the prompt on the `dev` split. The `test` split accepts one set of
+inputs per folder, so that it cannot help to choose the prompt.
+
+- `--max-calls` covers every command that writes to the same folder, and each retry and
+  compatibility probe counts. Pass the approved number.
+- A finding is void unless its quotes are in the texts.
+- A known error counts as caught only if an upheld major finding quotes English that overlaps
+  the marked words. A faithful pair counts as flagged if it has an upheld major finding.
+- The report names the cases to read. Read them before trusting the counts: a marked span can
+  be too narrow, and a label can be wrong.
+
+The folder holds book text and must be outside a Git checkout. A stopped run reuses its saved
+replies when it is started again with the same name.
+
 ## Outputs and suite indexes
 
 The runner writes one baseline-schema metrics JSON file per attempted

@@ -27,7 +27,7 @@ _RESULT = "blind-reading-result"
 _DATA_MARK = "__BLIND_DATA__"
 
 
-def _read_json(path: Path) -> Any:  # noqa: ANN401
+def read_json(path: Path) -> Any:  # noqa: ANN401
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except UnicodeDecodeError as exc:
@@ -41,7 +41,7 @@ def _load_version(path: Path) -> tuple[dict[str, str], dict[str, str]]:
 
     Also return the source text of each segment where the file records it (bench evidence does).
     """
-    data = _read_json(path)
+    data = read_json(path)
     try:
         if isinstance(data, list):
             # Bench evidence lists trials; the first one is the trial that the metrics describe.
@@ -85,7 +85,7 @@ def _create(path: Path, text: str) -> None:
         stream.write(text)
 
 
-def _refuse_checkout(path: Path) -> None:
+def refuse_checkout(path: Path) -> None:
     for parent in path.parents:
         if (parent / ".git").exists():
             raise ValueError(
@@ -97,7 +97,7 @@ def build_page(
     manifest_path: Path, output: Path, *, limit: int = 3, seed: int | None = None
 ) -> tuple[Path, int]:
     """Write the page and its key. Return the key path and the Chinese characters to read."""
-    manifest = _read_json(manifest_path)
+    manifest = read_json(manifest_path)
     if not isinstance(manifest, dict):
         raise ValueError("The manifest must be a JSON object")
     for field in ("book", "genre", "source"):
@@ -117,7 +117,7 @@ def build_page(
 
     output = output.expanduser().resolve()
     key_path = output.with_suffix(".key.json")
-    _refuse_checkout(output)
+    refuse_checkout(output)
     for path in (output, key_path):
         if path.exists():
             raise ValueError(
@@ -221,7 +221,7 @@ def report(paths: Sequence[Path]) -> str:
     keys: dict[str, dict[str, Any]] = {}
     results: dict[str, dict[str, Any]] = {}
     for path in paths:
-        data = _read_json(path)
+        data = read_json(path)
         kind = data.get("kind") if isinstance(data, dict) else None
         if kind not in (_KEY, _RESULT):
             raise ValueError(f"Not a blind reading key or result: {path}")

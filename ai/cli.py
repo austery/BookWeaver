@@ -257,9 +257,22 @@ def bench_main(tokens: list[str]) -> None:
     blind.add_argument("--seed", type=int, help="Repeat an earlier order")
     blind_report = commands.add_parser("blind-report", help="Count the choices of blind readings")
     blind_report.add_argument("files", nargs="+", type=Path, metavar="KEY_OR_RESULT")
+    judge = commands.add_parser("judge", help="Test a fidelity-check prompt on known errors")
+    judge.add_argument("--cases", required=True, type=Path)
+    judge.add_argument("--split", choices=("dev", "test"), required=True)
+    judge.add_argument("--prompt", required=True, type=Path)
+    judge.add_argument("--refute", required=True, type=Path)
+    judge.add_argument("--preset", required=True)
+    judge.add_argument("--run", required=True, help="Name of this run")
+    judge.add_argument("--output", required=True, type=Path, metavar="FOLDER")
+    judge.add_argument(
+        "--max-calls", required=True, type=int, help="Approved calls for the whole output folder"
+    )
+    judge_report = commands.add_parser("judge-report", help="Count what the judge caught")
+    judge_report.add_argument("files", nargs="+", type=Path, metavar="RESULT")
     args = parser.parse_args(tokens)
-    if args.command in ("blind", "blind-report"):
-        _blind_main(parser, args)
+    if args.command in ("blind", "blind-report", "judge", "judge-report"):
+        _saved_translations_main(parser, args)
         return
     try:
         from ai.bench.inputs import checkout_root
@@ -298,15 +311,39 @@ def bench_main(tokens: list[str]) -> None:
         parser.exit(1, "bookweaver bench: budget_exhausted\n")
 
 
-def _blind_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+def _saved_translations_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    from ai.bench import judge
     from ai.bench.blind import build_page, report
 
     try:
+        if args.command == "judge-report":
+            print(judge.report(args.files), end="")
+            return
+        if args.command == "judge":
+            path, used = judge.run_judge(
+                args.cases,
+                args.output,
+                split=args.split,
+                prompt_path=args.prompt,
+                refute_path=args.refute,
+                preset=args.preset,
+                run=args.run,
+                max_calls=args.max_calls,
+            )
+            print(f"Result: {path}\nModel calls so far: {used} of {args.max_calls}")
+            return
         if args.command == "blind-report":
             print(report(args.files), end="")
             return
         key, characters = build_page(args.manifest, args.output, limit=args.limit, seed=args.seed)
-    except (ValueError, OSError, BadZipFile, KeyError, ParseError) as exc:
+    except (
+        ValueError,
+        OSError,
+        BadZipFile,
+        KeyError,
+        ParseError,
+        orchestration.TranslationError,
+    ) as exc:
         parser.exit(2, f"bookweaver bench: {exc}\n")
     print(f"Page: {args.output}\nKey: {key}\nChinese characters to read: {characters}")
 
